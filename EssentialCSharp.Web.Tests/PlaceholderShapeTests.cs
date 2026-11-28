@@ -20,8 +20,9 @@ public class PlaceholderShapeTests : IntegrationTestBase
     public async Task PlaceholderMatchesContentShape(string contentPath, string placeholderName)
     {
         string root = Factory.Inner.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
-        string placeholderPath = Path.Combine(root, "Placeholders", placeholderName);
-        string actualPath = Path.Combine(root, contentPath);
+        // Path.Join (unlike Path.Combine) never discards earlier segments if a later one is rooted.
+        string placeholderPath = Path.Join(root, "Placeholders", placeholderName);
+        string actualPath = Path.Join(root, contentPath);
 
         Dictionary<string, HashSet<string>> placeholder = ReadShape(placeholderPath);
         Dictionary<string, HashSet<string>> actual = ReadShape(actualPath);
@@ -35,13 +36,11 @@ public class PlaceholderShapeTests : IntegrationTestBase
         {
             differences.Add($"property \"{name}\" is only in the content package");
         }
-        foreach (string name in placeholder.Keys.Intersect(actual.Keys))
+        // Nulls are ignored: optional fields may be null throughout one file and populated in the other.
+        foreach (string name in placeholder.Keys.Intersect(actual.Keys)
+            .Where(name => placeholder[name].Count > 0 && actual[name].Count > 0 && !placeholder[name].SetEquals(actual[name])))
         {
-            // Nulls are ignored: optional fields may be null throughout one file and populated in the other.
-            if (placeholder[name].Count > 0 && actual[name].Count > 0 && !placeholder[name].SetEquals(actual[name]))
-            {
-                differences.Add($"property \"{name}\" is {string.Join("/", placeholder[name].Order())} in the placeholder but {string.Join("/", actual[name].Order())} in the content package");
-            }
+            differences.Add($"property \"{name}\" is {string.Join("/", placeholder[name].Order())} in the placeholder but {string.Join("/", actual[name].Order())} in the content package");
         }
 
         await Assert.That(differences)
