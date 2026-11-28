@@ -47,15 +47,9 @@ public class EmailSenderStartupTests : IntegrationTestBase
             builder.UseSetting(MailPitKey, MailPitConnectionString);
         });
 
-        Exception? failure = null;
-        try
-        {
-            _ = factory.Services;
-        }
-        catch (Exception ex)
-        {
-            failure = ex;
-        }
+        // Startup wraps the guard's exception differently depending on where the host fails, so accept any
+        // exception here and look for the guard anywhere in the chain below.
+        Exception? failure = await Assert.That(() => factory.Services).Throws<Exception>();
 
         InvalidOperationException? guard = Flatten(failure)
             .OfType<InvalidOperationException>()
