@@ -91,12 +91,12 @@ public static class WebHostingExtensions
 
         string? endpoint = builder.Configuration["AIOptions:Endpoint"];
         bool azureConfigured = !string.IsNullOrWhiteSpace(endpoint);
-        // Graph selection is startup configuration, not a dashboard parameter. Keep existing saved
-        // disables working so upgrading does not unexpectedly download a local model.
+        // Graph selection is startup configuration, not a dashboard parameter. Local AI is opt-in because
+        // it downloads a multi-gigabyte model; a legacy saved Parameters:UseLocalAI value is still honored.
         bool useLocalAI = !azureConfigured
             && (builder.Configuration.GetValue<bool?>("AIOptions:UseLocalAI")
                 ?? builder.Configuration.GetValue<bool?>("Parameters:UseLocalAI")
-                ?? true);
+                ?? false);
 
         if (azureConfigured)
         {
