@@ -5,6 +5,18 @@
 }
 
 <h1>@ViewData["Title"]</h1>
-<p>
-    Please check your email to confirm your account. If you can't find the email, please check your spam folder.
-</p>
+@if (Model.ExternalLogin)
+{
+    @* No email is sent for an account that can already sign in, and the text must not reveal which emails are
+       registered, so it is the same whether the account is new, unconfirmed or confirmed. *@
+    <p>
+        If you already have an account with this email, sign in with your password and link this login from your account settings.
+        Otherwise, check your email to finish signing up. If you can't find the email, please check your spam folder.
+    </p>
+}
+else
+{
+    <p>
+        Please check your email to confirm your account. If you can't find the email, please check your spam folder.
+    </p>
+}

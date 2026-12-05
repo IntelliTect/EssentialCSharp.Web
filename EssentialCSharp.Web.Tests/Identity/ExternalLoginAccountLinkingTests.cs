@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using EssentialCSharp.Web.Areas.Identity.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -150,6 +151,42 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
         {
             await Assert.That(harness.Email.CountTo(email)).IsEqualTo(0);
             await Assert.That(await harness.GetLoginsAsync(email)).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task ConfirmationPage_ShowsTheSameMessageForNewUnconfirmedAndConfirmedAccounts()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string confirmedEmail = IdentityFlowHarness.UniqueEmail("member");
+        await harness.CreateConfirmedUserAsync(confirmedEmail, IdentityFlowHarness.StrongPassword);
+        string newEmail = IdentityFlowHarness.UniqueEmail("newcomer");
+
+        async Task<string> ConfirmationPageAsync(string providerKey, string email)
+        {
+            Browser browser = BrowserSignedInToProvider(harness, providerKey);
+            using HttpResponseMessage posted = await RegisterWithExternalLoginAsync(browser, email);
+            await Assert.That(posted.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+            using HttpResponseMessage page = await browser.GetAsync(posted.Headers.Location!.OriginalString);
+            await Assert.That(page.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            string body = (await page.Content.ReadAsStringAsync()).Replace(email, "{email}", StringComparison.OrdinalIgnoreCase);
+            // The CSP nonce is new on every response; nothing else may differ.
+            return Regex.Replace(body, "(nonce|name=\"csp-nonce\" content)=\"[^\"]*\"", "$1=\"{nonce}\"");
+        }
+
+        string forNew = await ConfirmationPageAsync("probe-gh-3", newEmail);
+        // The first post created an unconfirmed account for newEmail; posting it again takes the unconfirmed path.
+        string forUnconfirmed = await ConfirmationPageAsync("probe-gh-4", newEmail);
+        string forConfirmed = await ConfirmationPageAsync("probe-gh-5", confirmedEmail);
+
+        using (Assert.Multiple())
+        {
+            // A confirmed account gets no email, so the page must also tell its owner how to link this login.
+            await Assert.That(forConfirmed).Contains("If you already have an account with this email, sign in with your password and link this login from your account settings.");
+            await Assert.That(forConfirmed).Contains("Otherwise, check your email to finish signing up.");
+            await Assert.That(forConfirmed).DoesNotContain("Please check your email to confirm your account");
+            await Assert.That(forUnconfirmed).IsEqualTo(forNew);
+            await Assert.That(forConfirmed).IsEqualTo(forNew);
         }
     }
 

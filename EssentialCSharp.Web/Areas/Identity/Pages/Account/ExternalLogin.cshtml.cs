@@ -225,7 +225,7 @@ public partial class ExternalLoginModel(
     }
 
     private RedirectToPageResult ConfirmationSent(string email) =>
-        RedirectToPage("./RegisterConfirmation", new { Email = email });
+        RedirectToPage("./RegisterConfirmation", new { Email = email, ExternalLogin = true });
 
     // The account can't be used until its email is confirmed, and the external login is linked only then.
     private Task SendConfirmationEmailAsync(ExternalLoginInfo info, EssentialCSharpWebUser user)
