@@ -31,6 +31,9 @@ internal sealed class IdentityFlowHarness : IAsyncDisposable
 
     private readonly WebApplicationFactory<Program> _factory;
 
+    // Each browser's HTTP client and cookie handler, disposed with the harness.
+    private readonly List<IDisposable> _browserResources = [];
+
     public IdentityFlowHarness(
         WebApplicationFactory<Program> baseFactory,
         string? hostHeader = null,
@@ -56,11 +59,21 @@ internal sealed class IdentityFlowHarness : IAsyncDisposable
     public Browser NewBrowser()
     {
         CookieContainer cookies = new();
-        HttpClient client = _factory.CreateDefaultClient(new CookieContainerHandler(cookies));
+        CookieContainerHandler cookieHandler = new(cookies);
+        _browserResources.Add(cookieHandler);
+        HttpClient client = _factory.CreateDefaultClient(cookieHandler);
+        _browserResources.Add(client);
         return new Browser(client, cookies, HostHeader);
     }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        foreach (IDisposable resource in _browserResources)
+        {
+            resource.Dispose();
+        }
+        await _factory.DisposeAsync();
+    }
 
     public async Task<T> InScopeAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
