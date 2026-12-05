@@ -84,6 +84,16 @@ public class IdentityEmailFailureTests
     private static IOptions<CaptchaOptions> CaptchaOptionsAccessor() =>
         Options.Create(new CaptchaOptions { SiteKey = "site", SecretKey = "secret" });
 
+    /// <summary>An email store that records the address on the user, as the real store does.</summary>
+    private static IUserEmailStore<EssentialCSharpWebUser> EmailStoreThatSetsEmail()
+    {
+        Mock<IUserEmailStore<EssentialCSharpWebUser>> store = new();
+        store.Setup(s => s.SetEmailAsync(It.IsAny<EssentialCSharpWebUser>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((EssentialCSharpWebUser user, string? email, CancellationToken _) => user.Email = email)
+            .Returns(Task.CompletedTask);
+        return store.Object;
+    }
+
     private static IOptions<SiteSettings> SiteSettingsAccessor() =>
         Options.Create(new SiteSettings { BaseUrl = "https://example.test" });
 
@@ -174,7 +184,7 @@ public class IdentityEmailFailureTests
     public async Task ForgotPassword_WhenEmailFails_LogOutputDoesNotContainTheRecipientAddress()
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        EssentialCSharpWebUser user = new();
+        EssentialCSharpWebUser user = new() { Email = UserEmail };
         userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(user);
         userManager.Setup(m => m.IsEmailConfirmedAsync(user)).ReturnsAsync(true);
         CapturingLogger<ForgotPasswordModel> logger = new();
@@ -189,7 +199,7 @@ public class IdentityEmailFailureTests
     public async Task ResendEmailConfirmation_WhenEmailFails_LogOutputDoesNotContainTheRecipientAddress()
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser());
+        userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail });
         CapturingLogger<ResendEmailConfirmationModel> logger = new();
         ResendEmailConfirmationModel model = Prepare(CreateResendModel(userManager, CreateSenderFailingWithAddressInInnerException().Object, logger));
 
@@ -226,7 +236,7 @@ public class IdentityEmailFailureTests
         ExternalLoginModel newUser = Prepare(CreateExternalLoginModel(newUserManager, CreateSenderFailingWithAddressInInnerException().Object, newUserLogger));
 
         Mock<UserManager<EssentialCSharpWebUser>> existingUserManager = CreateUserManager();
-        existingUserManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { EmailConfirmed = false });
+        existingUserManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail, EmailConfirmed = false });
         CapturingLogger<ExternalLoginModel> existingUserLogger = new();
         ExternalLoginModel existingUser = Prepare(CreateExternalLoginModel(existingUserManager, CreateSenderFailingWithAddressInInnerException().Object, existingUserLogger));
 
@@ -288,7 +298,7 @@ public class IdentityEmailFailureTests
             logger ?? NullLogger<RegisterModel>.Instance,
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),
-            Mock.Of<IUserEmailStore<EssentialCSharpWebUser>>(),
+            EmailStoreThatSetsEmail(),
             CreateEmailService(userManager, sender),
             new RegistrationBrowserBinding(new EphemeralDataProtectionProvider(), Options.Create(new DataProtectionTokenProviderOptions())));
         model.Input = new RegisterModel.InputModel
@@ -309,7 +319,7 @@ public class IdentityEmailFailureTests
     public async Task ForgotPassword_WhenEmailFails_StillRedirectsToConfirmationPage()
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        EssentialCSharpWebUser user = new();
+        EssentialCSharpWebUser user = new() { Email = UserEmail };
         userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(user);
         userManager.Setup(m => m.IsEmailConfirmedAsync(user)).ReturnsAsync(true);
         Mock<IEmailSender> sender = CreateFailingSender();
@@ -340,7 +350,7 @@ public class IdentityEmailFailureTests
     public async Task ForgotPassword_WhenSenderThrowsUnexpectedException_DoesNotHideIt()
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        EssentialCSharpWebUser user = new();
+        EssentialCSharpWebUser user = new() { Email = UserEmail };
         userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(user);
         userManager.Setup(m => m.IsEmailConfirmedAsync(user)).ReturnsAsync(true);
         Mock<IEmailSender> sender = new();
@@ -368,7 +378,7 @@ public class IdentityEmailFailureTests
     public async Task ResendEmailConfirmation_WhenEmailFails_ShowsTheSameNeutralMessageAsAnUnknownAccount()
     {
         Mock<UserManager<EssentialCSharpWebUser>> existingUserManager = CreateUserManager();
-        existingUserManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser());
+        existingUserManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail });
         ResendEmailConfirmationModel failing = Prepare(CreateResendModel(existingUserManager, CreateFailingSender().Object));
 
         Mock<UserManager<EssentialCSharpWebUser>> unknownUserManager = CreateUserManager();
@@ -391,7 +401,7 @@ public class IdentityEmailFailureTests
     public async Task ResendEmailConfirmation_WhenEmailSucceeds_ShowsTheNeutralMessage()
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser());
+        userManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail });
         Mock<IEmailSender> sender = new();
         ResendEmailConfirmationModel model = Prepare(CreateResendModel(userManager, sender.Object));
 
@@ -473,7 +483,7 @@ public class IdentityEmailFailureTests
     private static EmailModel CreateManageEmailModel(IEmailSender sender, ILogger<EmailModel>? logger = null)
     {
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
-        userManager.Setup(m => m.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(new EssentialCSharpWebUser());
+        userManager.Setup(m => m.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail });
         userManager.Setup(m => m.GetEmailAsync(It.IsAny<EssentialCSharpWebUser>())).ReturnsAsync("old@example.com");
         return new EmailModel(userManager.Object, CreateSignInManager(userManager.Object).Object, CreateEmailService(userManager, sender), logger ?? NullLogger<EmailModel>.Instance);
     }
@@ -506,11 +516,11 @@ public class IdentityEmailFailureTests
     public async Task ExternalLogin_ExistingUnconfirmedUser_WhenEmailFails_RespondsTheSameAsSuccess()
     {
         Mock<UserManager<EssentialCSharpWebUser>> failingManager = CreateUserManager();
-        failingManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { EmailConfirmed = false });
+        failingManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail, EmailConfirmed = false });
         ExternalLoginModel failing = Prepare(CreateExternalLoginModel(failingManager, CreateFailingSender().Object));
 
         Mock<UserManager<EssentialCSharpWebUser>> succeedingManager = CreateUserManager();
-        succeedingManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { EmailConfirmed = false });
+        succeedingManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { Email = UserEmail, EmailConfirmed = false });
         ExternalLoginModel succeeding = Prepare(CreateExternalLoginModel(succeedingManager, Mock.Of<IEmailSender>()));
 
         IActionResult failingResult = await failing.OnPostConfirmationAsync();
@@ -540,7 +550,7 @@ public class IdentityEmailFailureTests
             userManager.Object,
             Mock.Of<IUserStore<EssentialCSharpWebUser>>(),
             logger ?? NullLogger<ExternalLoginModel>.Instance,
-            Mock.Of<IUserEmailStore<EssentialCSharpWebUser>>(),
+            EmailStoreThatSetsEmail(),
             Mock.Of<IReferralService>(),
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),

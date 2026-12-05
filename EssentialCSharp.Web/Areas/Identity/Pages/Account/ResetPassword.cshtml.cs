@@ -86,8 +86,9 @@ public class ResetPasswordModel(UserManager<EssentialCSharpWebUser> userManager,
         EssentialCSharpWebUser? user = await userManager.FindByEmailAsync(Input.Email);
         if (user is null)
         {
-            // Don't reveal that the user does not exist
-            return RedirectToPage("./ResetPasswordConfirmation");
+            // Don't reveal that the user does not exist: answer exactly as for a known address with a bad code.
+            ModelState.AddModelError(string.Empty, userManager.ErrorDescriber.InvalidToken().Description);
+            return Page();
         }
 
         if (Input.Password is null)

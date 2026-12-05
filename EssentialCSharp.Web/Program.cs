@@ -109,6 +109,7 @@ public partial class Program
         })
             .AddEntityFrameworkStores<EssentialCSharpWebContext>()
              .AddUserStore<UniqueEmailUserStore>()
+             .AddSignInManager<StampCheckingSignInManager>()
              .AddPasswordValidator<UsernameOrEmailAsPasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<Top100000PasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<PwnedPasswordValidator<EssentialCSharpWebUser>>();

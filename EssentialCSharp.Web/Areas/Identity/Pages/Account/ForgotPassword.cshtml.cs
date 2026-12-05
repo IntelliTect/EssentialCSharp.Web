@@ -63,7 +63,7 @@ public partial class ForgotPasswordModel(UserManager<EssentialCSharpWebUser> use
             // visit https://go.microsoft.com/fwlink/?LinkID=532713
             try
             {
-                await identityEmailService.SendPasswordResetAsync(user, Input.Email);
+                await identityEmailService.SendPasswordResetAsync(user);
             }
             catch (EmailSendException)
             {

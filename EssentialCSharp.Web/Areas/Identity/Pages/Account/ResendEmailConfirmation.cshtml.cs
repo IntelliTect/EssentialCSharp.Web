@@ -76,7 +76,7 @@ public partial class ResendEmailConfirmationModel(UserManager<EssentialCSharpWeb
 
         try
         {
-            await identityEmailService.SendEmailConfirmationAsync(user, Input.Email);
+            await identityEmailService.SendEmailConfirmationAsync(user);
         }
         catch (EmailSendException)
         {

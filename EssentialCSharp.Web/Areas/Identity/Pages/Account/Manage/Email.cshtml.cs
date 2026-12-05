@@ -125,7 +125,7 @@ public partial class EmailModel(
         {
             return NotFound($"Unable to load user email with ID '{_UserManager.GetUserId(User)}'.");
         }
-        if (!await TrySendAsync(() => identityEmailService.SendEmailConfirmationAsync(user, email)))
+        if (!await TrySendAsync(() => identityEmailService.SendEmailConfirmationAsync(user)))
         {
             return RedirectToPage();
         }

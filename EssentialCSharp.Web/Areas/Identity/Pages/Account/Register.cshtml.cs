@@ -129,7 +129,7 @@ public partial class RegisterModel(
             }
             try
             {
-                await identityEmailService.SendEmailConfirmationAsync(user, Input.Email, returnUrl);
+                await identityEmailService.SendEmailConfirmationAsync(user, returnUrl);
             }
             catch (EmailSendException)
             {
@@ -151,6 +151,13 @@ public partial class RegisterModel(
                 return LocalRedirect(returnUrl);
             }
         }
+        // Answer "email already registered" exactly like a new registration, so this form can't be used to find out
+        // which addresses have accounts. (The owner can sign in or reset their password.)
+        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail)))
+        {
+            return RedirectToPage("RegisterConfirmation", new { email = Input.Email, returnUrl = returnUrl });
+        }
+
         foreach (IdentityError error in result.Errors)
         {
             ModelState.AddModelError(string.Empty, error.Description);

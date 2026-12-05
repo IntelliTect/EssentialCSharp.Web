@@ -176,7 +176,7 @@ public partial class ExternalLoginModel(
                     LogUserCreatedWithProvider(logger, info.LoginProvider);
                     try
                     {
-                        await SendConfirmationEmailAsync(info, user, Input.Email);
+                        await SendConfirmationEmailAsync(info, user);
                         return ConfirmationSent(Input.Email);
                     }
                     catch (EmailSendException)
@@ -205,7 +205,7 @@ public partial class ExternalLoginModel(
                         IdentityResult pending = await accountOwnershipService.SetPendingExternalLoginAsync(existingUser, info);
                         if (pending.Succeeded)
                         {
-                            await SendConfirmationEmailAsync(info, existingUser, Input.Email);
+                            await SendConfirmationEmailAsync(info, existingUser);
                         }
                     }
                     catch (EmailSendException)
@@ -228,12 +228,11 @@ public partial class ExternalLoginModel(
         RedirectToPage("./RegisterConfirmation", new { Email = email });
 
     // The account can't be used until its email is confirmed, and the external login is linked only then.
-    private Task SendConfirmationEmailAsync(ExternalLoginInfo info, EssentialCSharpWebUser user, string email)
+    private Task SendConfirmationEmailAsync(ExternalLoginInfo info, EssentialCSharpWebUser user)
     {
         string providerName = HtmlEncoder.Default.Encode(info.ProviderDisplayName ?? info.LoginProvider);
         return identityEmailService.SendEmailConfirmationAsync(
             user,
-            email,
             additionalHtml: $"Open the link in the browser you used to sign in with {providerName} so that sign-in is linked to your account.");
     }
 

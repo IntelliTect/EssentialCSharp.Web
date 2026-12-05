@@ -14,7 +14,12 @@ namespace EssentialCSharp.Web.Areas.Identity.Services;
 /// Links take their origin from the configured <see cref="SiteSettings.BaseUrl"/>, never from the request's
 /// <c>Host</c> header, so a forged <c>Host</c> can't make the app email a token to another site.
 /// </summary>
-/// <remarks>Throws <see cref="EmailSendException"/> when the email can't be sent; callers decide what to show.</remarks>
+/// <remarks>
+/// Confirmation and reset links go only to the address stored on the account, never to the address someone typed:
+/// the database may match a typed address to an account it isn't (for example "ß" and "ss" compare equal under a
+/// case-insensitive SQL Server collation, while Identity's normalizer keeps them apart).
+/// Throws <see cref="EmailSendException"/> when the email can't be sent; callers decide what to show.
+/// </remarks>
 public sealed class IdentityEmailService(
     UserManager<EssentialCSharpWebUser> userManager,
     IEmailSender emailSender,
@@ -23,18 +28,19 @@ public sealed class IdentityEmailService(
 {
     public async Task SendEmailConfirmationAsync(
         EssentialCSharpWebUser user,
-        string toEmail,
         string? returnUrl = null,
         string? additionalHtml = null)
     {
+        string toEmail = StoredEmail(user);
         string code = Encode(await userManager.GenerateEmailConfirmationTokenAsync(user));
         string link = PageLink("/Account/ConfirmEmail", new { area = "Identity", userId = user.Id, code, returnUrl });
         string body = $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(link)}'>clicking here</a>.";
         await emailSender.SendEmailAsync(toEmail, "Confirm your email", additionalHtml is null ? body : $"{body} {additionalHtml}");
     }
 
-    public async Task SendPasswordResetAsync(EssentialCSharpWebUser user, string toEmail)
+    public async Task SendPasswordResetAsync(EssentialCSharpWebUser user)
     {
+        string toEmail = StoredEmail(user);
         string code = Encode(await userManager.GeneratePasswordResetTokenAsync(user));
         string link = PageLink("/Account/ResetPassword", new { area = "Identity", code });
         await emailSender.SendEmailAsync(
@@ -66,6 +72,11 @@ public sealed class IdentityEmailService(
         return linkGenerator.GetUriByPage(page, handler: null, values, baseUri.Scheme, new HostString(baseUri.Authority))
             ?? throw new InvalidOperationException($"Could not generate a link to the {page} page.");
     }
+
+    private static string StoredEmail(EssentialCSharpWebUser user) =>
+        string.IsNullOrWhiteSpace(user.Email)
+            ? throw new InvalidOperationException("The account has no email address to send to.")
+            : user.Email;
 
     private static string Encode(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 }

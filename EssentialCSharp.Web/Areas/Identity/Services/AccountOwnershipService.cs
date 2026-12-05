@@ -65,6 +65,7 @@ public interface IAccountOwnershipService
 /// </summary>
 public sealed class AccountOwnershipService(
     UserManager<EssentialCSharpWebUser> userManager,
+    IUserEmailStore<EssentialCSharpWebUser> emailStore,
     McpApiTokenService mcpApiTokenService) : IAccountOwnershipService
 {
     // Stored in AspNetUserTokens. The bracketed provider name cannot collide with a real external provider.
@@ -91,19 +92,38 @@ public sealed class AccountOwnershipService(
     {
         ArgumentNullException.ThrowIfNull(user);
 
-        bool firstConfirmation = !user.EmailConfirmed;
-        PendingExternalLogin? pending = await GetPendingExternalLoginAsync(user);
-
-        IdentityResult confirmed = await userManager.ConfirmEmailAsync(user, token);
-        if (!confirmed.Succeeded)
+        // Check the token without confirming yet. The email is marked confirmed only after the cleanup below, so a
+        // request that stops partway (a dropped connection, a transient database error) leaves the account
+        // unconfirmed and still locked down, never confirmed with someone else's password on it. The cleanup
+        // rotates the security stamp, which invalidates this token: finishing an interrupted confirmation needs a
+        // new link, and the cleanup simply runs again.
+        bool tokenValid = await userManager.VerifyUserTokenAsync(
+            user,
+            userManager.Options.Tokens.EmailConfirmationTokenProvider,
+            UserManager<EssentialCSharpWebUser>.ConfirmEmailTokenPurpose,
+            token);
+        if (!tokenValid)
         {
             return new EmailConfirmationResult(EmailConfirmationStatus.Failed);
         }
 
+        // Past this point, don't give up halfway because the browser went away.
+        _ = cancellationToken;
+        CancellationToken uninterrupted = CancellationToken.None;
+
+        bool firstConfirmation = !user.EmailConfirmed;
+        PendingExternalLogin? pending = await GetPendingExternalLoginAsync(user);
+
         bool passwordRemoved = false;
         if (firstConfirmation)
         {
-            await SecureAccountAfterOwnershipProofAsync(user, cancellationToken);
+            await SecureAccountAfterOwnershipProofAsync(user, uninterrupted);
+
+            // Nobody could sign in before the email was confirmed, so any second factor was set up by whoever
+            // created the account, not by the mailbox owner.
+            ThrowIfFailed(await userManager.SetTwoFactorEnabledAsync(user, false), "turn off two-factor authentication");
+            ThrowIfFailed(await userManager.ResetAuthenticatorKeyAsync(user), "reset the authenticator key");
+            _ = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 0);
 
             // The password was chosen by whoever registered. Unless the link was opened in that browser, don't
             // let it unlock the account: the mailbox owner chooses their own.
@@ -121,6 +141,13 @@ public sealed class AccountOwnershipService(
             && string.Equals(pending.ProviderKey, externalLoginInThisBrowser.ProviderKey, StringComparison.Ordinal)
             && (await userManager.AddLoginAsync(user, externalLoginInThisBrowser)).Succeeded;
         await userManager.RemoveAuthenticationTokenAsync(user, PendingExternalLoginTokenProvider, PendingExternalLoginTokenName);
+
+        if (!user.EmailConfirmed)
+        {
+            // Last, once nothing that predates the mailbox proof is left on the account.
+            await emailStore.SetEmailConfirmedAsync(user, true, uninterrupted);
+            ThrowIfFailed(await userManager.UpdateAsync(user), "mark the email confirmed");
+        }
 
         string? providerName = pending?.ProviderDisplayName ?? pending?.LoginProvider;
         if (linked)
