@@ -5,6 +5,13 @@ namespace EssentialCSharp.Web.Tests;
 
 public class OwnedChainedRateLimiterTests
 {
+    private static FixedWindowRateLimiter ShortWindow() => new(new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = 5,
+        Window = TimeSpan.FromSeconds(1),
+        QueueLimit = 0,
+    });
+
     private static FixedWindowRateLimiter Limiter(int permits) => new(new FixedWindowRateLimiterOptions
     {
         PermitLimit = permits,
@@ -25,6 +32,34 @@ public class OwnedChainedRateLimiterTests
             await Assert.That(first.IsAcquired).IsTrue();
             await Assert.That(second.IsAcquired).IsFalse();
         }
+    }
+
+    [Test]
+    public async Task TheChain_StaysInUse_WhileTheLongLimiterStillCountsRecentRequests()
+    {
+        // A partitioned limiter drops partitions that report idle, so if the chain reported idle once the short window
+        // refilled, the long window's count would be thrown away and its cap would reset.
+        using OwnedChainedRateLimiter chain = new(ShortWindow(), Limiter(3));
+        for (int i = 0; i < 4; i++)
+        {
+            using RateLimitLease lease = chain.AttemptAcquire();
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(2.5));
+
+        await Assert.That(chain.IdleDuration).IsNull();
+    }
+
+    [Test]
+    public async Task TheChain_IsIdle_OnceEveryLimiterIsIdle()
+    {
+        using OwnedChainedRateLimiter chain = new(ShortWindow(), ShortWindow());
+        RateLimitLease lease = chain.AttemptAcquire();
+        lease.Dispose();
+
+        await Task.Delay(TimeSpan.FromSeconds(2.5));
+
+        await Assert.That(chain.IdleDuration).IsNotNull();
     }
 
     [Test]

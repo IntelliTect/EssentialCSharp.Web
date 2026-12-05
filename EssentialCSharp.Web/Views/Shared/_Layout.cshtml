@@ -230,6 +230,15 @@
         window.ENABLE_CHAT_WIDGET = @Json.Serialize(!Context.Request.Path.StartsWithSegments("/Identity"));
         window.HCAPTCHA_SITE_KEY = @Json.Serialize(chatCaptchaSiteKey);
         window.CHAT_SUPPORTS_CONTEXTUAL_SEARCH = @Json.Serialize(_ChatCapabilities.SupportsContextualSearch);
+        if (window.IS_AUTHENTICATED) {
+            // After sign-out, Back could restore this signed-in page (chat included) from the back/forward cache
+            // without asking the server. Reload instead, so the page shows who is signed in now.
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                    window.location.reload();
+                }
+            });
+        }
     </script>
     <script src="~/dist/assets/site-shell.js" type="module" asp-append-version="true"></script>
 </body>
