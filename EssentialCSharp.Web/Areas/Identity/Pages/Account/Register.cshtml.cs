@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Encodings.Web;
 using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Areas.Identity.Services;
 using EssentialCSharp.Web.Models;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -19,10 +20,11 @@ public partial class RegisterModel(
     IUserStore<EssentialCSharpWebUser> userStore,
     SignInManager<EssentialCSharpWebUser> signInManager,
     ILogger<RegisterModel> logger,
-    IEmailSender emailSender,
     ICaptchaValidationService captchaValidationService,
     IOptions<CaptchaOptions> optionsAccessor,
-    IUserEmailStore<EssentialCSharpWebUser> emailStore) : PageModel
+    IUserEmailStore<EssentialCSharpWebUser> emailStore,
+    IdentityEmailService identityEmailService,
+    RegistrationBrowserBinding registrationBrowserBinding) : PageModel
 {
     public string CaptchaSiteKey { get; } = optionsAccessor.Value.SiteKey ?? string.Empty;
 
@@ -99,6 +101,15 @@ public partial class RegisterModel(
             return Page();
         }
 
+        // Accounts created through an external login use their email as the user name, so allowing any email as a
+        // user name would let "user name already taken" reveal which addresses are registered.
+        if (Input.UserName?.Contains('@', StringComparison.Ordinal) == true
+            && !string.Equals(Input.UserName, Input.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            ModelState.AddModelError("Input.UserName", "The user name can't be an email address, other than your own.");
+            return Page();
+        }
+
         EssentialCSharpWebUser user = CreateUser();
         user.FirstName = Input.FirstName;
         user.LastName = Input.LastName;
@@ -118,19 +129,8 @@ public partial class RegisterModel(
             LogUserCreatedWithPassword(logger);
 
             string userId = await userManager.GetUserIdAsync(user);
-            string code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-            code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-            string? callbackUrl = Url.Page(
-                "/Account/ConfirmEmail",
-                pageHandler: null,
-                values: new { area = "Identity", userId = userId, code = code, returnUrl = returnUrl },
-                protocol: Request.Scheme);
-
-            if (callbackUrl is null)
-            {
-                ModelState.AddModelError(string.Empty, "Error: callback url unexpectedly null.");
-                return Page();
-            }
+            // The password chosen here stays usable only if the confirmation link is opened in this browser.
+            registrationBrowserBinding.Issue(HttpContext, userId);
             if (Input.Email is null)
             {
                 ModelState.AddModelError(string.Empty, "Error: Email may not be null.");
@@ -138,8 +138,7 @@ public partial class RegisterModel(
             }
             try
             {
-                await emailSender.SendEmailAsync(Input.Email, "Confirm your email",
-                    $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>clicking here</a>.");
+                await identityEmailService.SendEmailConfirmationAsync(user, returnUrl);
             }
             catch (EmailSendException)
             {
@@ -161,6 +160,17 @@ public partial class RegisterModel(
                 return LocalRedirect(returnUrl);
             }
         }
+        // Answer "email already registered" exactly like a new registration, so this form can't be used to find out
+        // which addresses have accounts. (The owner can sign in or reset their password.) That includes the browser
+        // binding cookie a real registration sets, bound here to an ID that matches no account.
+        bool userNameIsTheEmail = string.Equals(Input.UserName, Input.Email, StringComparison.OrdinalIgnoreCase);
+        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail)
+            || (userNameIsTheEmail && e.Code == nameof(IdentityErrorDescriber.DuplicateUserName))))
+        {
+            registrationBrowserBinding.Issue(HttpContext, Guid.NewGuid().ToString());
+            return RedirectToPage("RegisterConfirmation", new { email = Input.Email, returnUrl = returnUrl });
+        }
+
         foreach (IdentityError error in result.Errors)
         {
             ModelState.AddModelError(string.Empty, error.Description);
