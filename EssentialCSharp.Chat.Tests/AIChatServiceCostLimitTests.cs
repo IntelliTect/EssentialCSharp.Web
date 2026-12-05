@@ -76,11 +76,7 @@ public class AIChatServiceCostLimitTests
         AIChatService service = CreateService(handler, new AIOptions { ChatDeploymentName = "test-deployment" });
 
         await Assert.ThrowsAsync<ChatBackendUnavailableException>(async () =>
-        {
-            await foreach (var _ in service.GetChatCompletionStream("hello"))
-            {
-            }
-        });
+            await service.GetChatCompletionStream("hello").ToListAsync());
     }
 
     private static string IncompleteStream(string reason) =>

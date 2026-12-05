@@ -39,7 +39,7 @@ internal sealed class ContentRateLimiterPolicy : IRateLimiterPolicy<string>
         int perMinuteLimit = isAuthenticated ? AuthenticatedPerMinute : AnonymousPerMinute;
         int perHourLimit = isAuthenticated ? AuthenticatedPerHour : AnonymousPerHour;
 
-        return RateLimitPartition.Get(partitionKey, _ => RateLimiter.CreateChained(
+        return RateLimitPartition.Get(partitionKey, _ => new OwnedChainedRateLimiter(
             new SlidingWindowRateLimiter(new SlidingWindowRateLimiterOptions
             {
                 PermitLimit = perMinuteLimit,

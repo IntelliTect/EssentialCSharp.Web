@@ -37,7 +37,7 @@ internal sealed class ChatRateLimiterPolicy(IOptions<ChatThrottlingOptions> opti
         string partitionKey = RateLimitPartitionKeys.UserOrIp(httpContext, "chat");
 
         ChatThrottlingOptions throttling = options.Value;
-        return RateLimitPartition.Get(partitionKey, _ => RateLimiter.CreateChained(
+        return RateLimitPartition.Get(partitionKey, _ => new OwnedChainedRateLimiter(
             new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
             {
                 PermitLimit = PerMinuteLimit,
