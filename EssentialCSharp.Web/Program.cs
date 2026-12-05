@@ -109,7 +109,6 @@ public partial class Program
         })
             .AddEntityFrameworkStores<EssentialCSharpWebContext>()
              .AddUserStore<UniqueEmailUserStore>()
-             .AddSignInManager<StampCheckingSignInManager>()
              .AddPasswordValidator<UsernameOrEmailAsPasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<Top100000PasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<PwnedPasswordValidator<EssentialCSharpWebUser>>();
@@ -127,6 +126,9 @@ public partial class Program
         {
             options.Cookie.HttpOnly = true;
             options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+            // Re-check the security stamp before any state-changing request, so a session ended by a password reset
+            // can't renew itself. See SessionStampValidation.
+            options.Events.OnValidatePrincipal = SessionStampValidation.ValidatePrincipalAsync;
             options.SlidingExpiration = true;
             // API endpoints must return 401/403 instead of redirecting to the login page.
             // Cookie auth's default behavior (302 redirect) causes fetch() to follow the

@@ -229,6 +229,78 @@ public class AccountTakeoverFollowUpTests : IntegrationTestBase
         }
     }
 
+    // Pages that change the account's own credentials rotate the security stamp and then re-issue the cookie; ending
+    // stale sessions must not sign out the person making the change.
+
+    [Test]
+    public async Task ChangingYourOwnPassword_KeepsYouSignedIn()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string email = IdentityFlowHarness.UniqueEmail("member");
+        await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
+        Browser member = harness.NewBrowser();
+        await member.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+
+        using HttpResponseMessage changed = await member.PostFormAsync("/Identity/Account/Manage/ChangePassword", new()
+        {
+            ["Input.OldPassword"] = IdentityFlowHarness.StrongPassword,
+            ["Input.NewPassword"] = IdentityFlowHarness.OtherStrongPassword,
+            ["Input.ConfirmPassword"] = IdentityFlowHarness.OtherStrongPassword,
+        });
+        await AssertStillSignedInAsync(member);
+    }
+
+    [Test]
+    public async Task SettingAPasswordOnAnExternalLoginAccount_KeepsYouSignedIn()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string email = IdentityFlowHarness.UniqueEmail("github-only");
+        string userId = await harness.CreateConfirmedUserAsync(email, password: null);
+        await harness.InScopeAsync(async sp =>
+        {
+            UserManager<EssentialCSharpWebUser> users = sp.GetRequiredService<UserManager<EssentialCSharpWebUser>>();
+            return await users.AddLoginAsync((await users.FindByIdAsync(userId))!, new UserLoginInfo("GitHub", "member-gh-1", "GitHub"));
+        });
+        Browser member = harness.NewBrowser();
+        member.SetCookie(harness.CreateExternalLoginCookie("GitHub", "member-gh-1"));
+        using HttpResponseMessage signedIn = await member.GetAsync("/Identity/Account/ExternalLogin?handler=Callback");
+
+        using HttpResponseMessage set = await member.PostFormAsync("/Identity/Account/Manage/SetPassword", new()
+        {
+            ["Input.NewPassword"] = IdentityFlowHarness.StrongPassword,
+            ["Input.ConfirmPassword"] = IdentityFlowHarness.StrongPassword,
+        });
+        await AssertStillSignedInAsync(member);
+    }
+
+    [Test]
+    public async Task RemovingYourOwnExternalLogin_KeepsYouSignedIn()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string email = IdentityFlowHarness.UniqueEmail("member");
+        string userId = await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
+        await harness.InScopeAsync(async sp =>
+        {
+            UserManager<EssentialCSharpWebUser> users = sp.GetRequiredService<UserManager<EssentialCSharpWebUser>>();
+            return await users.AddLoginAsync((await users.FindByIdAsync(userId))!, new UserLoginInfo("GitHub", "member-gh-2", "GitHub"));
+        });
+        Browser member = harness.NewBrowser();
+        await member.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+
+        using HttpResponseMessage removed = await member.PostFormAsync(
+            "/Identity/Account/Manage/ExternalLogins?handler=RemoveLogin",
+            new() { ["loginProvider"] = "GitHub", ["providerKey"] = "member-gh-2" },
+            getUrl: "/Identity/Account/Manage/ExternalLogins");
+        await AssertStillSignedInAsync(member);
+        await Assert.That(await harness.GetLoginsAsync(email)).IsEmpty();
+    }
+
+    private static async Task AssertStillSignedInAsync(Browser browser)
+    {
+        using HttpResponseMessage manage = await browser.GetAsync("/Identity/Account/Manage");
+        await Assert.That($"{(int)manage.StatusCode} {manage.Headers.Location}").IsEqualTo("200 ");
+    }
+
     /// <summary>A real user manager whose password removal fails, standing in for an interruption midway.</summary>
     private sealed class FailingRemovePasswordUserManager(IServiceProvider services) : UserManager<EssentialCSharpWebUser>(
         services.GetRequiredService<IUserStore<EssentialCSharpWebUser>>(),
