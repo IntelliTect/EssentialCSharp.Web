@@ -5,6 +5,59 @@ using Microsoft.AspNetCore.Identity;
 
 namespace EssentialCSharp.Web.Areas.Identity.Services;
 
+/// <summary>What happened when someone opened an email confirmation link.</summary>
+public enum EmailConfirmationStatus
+{
+    /// <summary>The token was invalid or expired; nothing changed.</summary>
+    Failed,
+    /// <summary>The email is confirmed and the account can sign in as before.</summary>
+    Confirmed,
+    /// <summary>The email is confirmed and the waiting external login was linked.</summary>
+    ExternalLoginLinked,
+    /// <summary>The email is confirmed, but the account has no usable way to sign in: the person must choose a password.</summary>
+    ChoosePassword,
+    /// <summary>The email is confirmed; the external login must be linked by signing in with the provider again.</summary>
+    SignInWithProviderAgain,
+}
+
+/// <param name="Status">The outcome.</param>
+/// <param name="ProviderName">The external provider involved, for <see cref="EmailConfirmationStatus.ExternalLoginLinked"/> and <see cref="EmailConfirmationStatus.SignInWithProviderAgain"/>.</param>
+/// <param name="PasswordResetToken">For <see cref="EmailConfirmationStatus.ChoosePassword"/>: a token the person can use to set a password.</param>
+public sealed record EmailConfirmationResult(EmailConfirmationStatus Status, string? ProviderName = null, string? PasswordResetToken = null);
+
+public interface IAccountOwnershipService
+{
+    /// <summary>
+    /// Records the external login that asked to use this account. It is linked only by
+    /// <see cref="ConfirmEmailAsync"/>, when the emailed link is opened in a browser that still holds the same login.
+    /// </summary>
+    Task<IdentityResult> SetPendingExternalLoginAsync(EssentialCSharpWebUser user, UserLoginInfo login);
+
+    /// <summary>True when the account has neither a password nor an external login.</summary>
+    Task<bool> HasNoSignInMethodAsync(EssentialCSharpWebUser user);
+
+    /// <summary>
+    /// Confirms the email with <paramref name="token"/>. On the first confirmation everything attached to the account
+    /// before the mailbox was proven is removed, including a registration password unless
+    /// <paramref name="openedInRegisteringBrowser"/>. A pending external login is linked only if it matches
+    /// <paramref name="externalLoginInThisBrowser"/>.
+    /// </summary>
+    Task<EmailConfirmationResult> ConfirmEmailAsync(
+        EssentialCSharpWebUser user,
+        string token,
+        bool openedInRegisteringBrowser,
+        UserLoginInfo? externalLoginInThisBrowser,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Call when someone has just proven control of the account's email (first confirmation or a password reset).
+    /// Removes every external login, the pending external login and every MCP token, because any of them may have
+    /// been added by someone else before that proof; clears lockout caused by other people's guesses; and rotates the
+    /// security stamp so existing sessions end.
+    /// </summary>
+    Task SecureAccountAfterOwnershipProofAsync(EssentialCSharpWebUser user, CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Keeps credentials off an account until the person adding them has proven they control the account's email
 /// address, and clears anything attached before that proof. Without this, someone who registers (or links an
@@ -12,17 +65,12 @@ namespace EssentialCSharp.Web.Areas.Identity.Services;
 /// </summary>
 public sealed class AccountOwnershipService(
     UserManager<EssentialCSharpWebUser> userManager,
-    McpApiTokenService mcpApiTokenService)
+    McpApiTokenService mcpApiTokenService) : IAccountOwnershipService
 {
     // Stored in AspNetUserTokens. The bracketed provider name cannot collide with a real external provider.
     internal const string PendingExternalLoginTokenProvider = "[EssentialCSharpPendingExternalLogin]";
     internal const string PendingExternalLoginTokenName = "Login";
 
-    /// <summary>
-    /// Records the external login that asked to use this account. It is linked only by
-    /// <see cref="TryLinkPendingExternalLoginAsync"/>, after the email is confirmed in a browser that still holds
-    /// the same external login.
-    /// </summary>
     public Task<IdentityResult> SetPendingExternalLoginAsync(EssentialCSharpWebUser user, UserLoginInfo login)
     {
         ArgumentNullException.ThrowIfNull(login);
@@ -30,70 +78,87 @@ public sealed class AccountOwnershipService(
         return userManager.SetAuthenticationTokenAsync(user, PendingExternalLoginTokenProvider, PendingExternalLoginTokenName, value);
     }
 
-    /// <summary>Returns the display name of the provider whose login is waiting to be linked, if any.</summary>
-    public async Task<string?> GetPendingExternalLoginDisplayNameAsync(EssentialCSharpWebUser user)
+    public async Task<bool> HasNoSignInMethodAsync(EssentialCSharpWebUser user) =>
+        !await userManager.HasPasswordAsync(user)
+        && (await userManager.GetLoginsAsync(user)).Count == 0;
+
+    public async Task<EmailConfirmationResult> ConfirmEmailAsync(
+        EssentialCSharpWebUser user,
+        string token,
+        bool openedInRegisteringBrowser,
+        UserLoginInfo? externalLoginInThisBrowser,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(user);
+
+        bool firstConfirmation = !user.EmailConfirmed;
         PendingExternalLogin? pending = await GetPendingExternalLoginAsync(user);
-        return pending is null ? null : pending.ProviderDisplayName ?? pending.LoginProvider;
-    }
 
-    /// <summary>
-    /// Links <paramref name="login"/> to <paramref name="user"/> only when it is the login recorded by
-    /// <see cref="SetPendingExternalLoginAsync"/>. Call it only after the caller has proven control of the email.
-    /// </summary>
-    /// <returns><see langword="true"/> when the login was linked.</returns>
-    public async Task<bool> TryLinkPendingExternalLoginAsync(EssentialCSharpWebUser user, UserLoginInfo? login)
-    {
-        if (login is null)
+        IdentityResult confirmed = await userManager.ConfirmEmailAsync(user, token);
+        if (!confirmed.Succeeded)
         {
-            return false;
+            return new EmailConfirmationResult(EmailConfirmationStatus.Failed);
         }
 
-        PendingExternalLogin? pending = await GetPendingExternalLoginAsync(user);
-        if (pending is null
-            || !string.Equals(pending.LoginProvider, login.LoginProvider, StringComparison.Ordinal)
-            || !string.Equals(pending.ProviderKey, login.ProviderKey, StringComparison.Ordinal))
+        bool passwordRemoved = false;
+        if (firstConfirmation)
         {
-            return false;
+            await SecureAccountAfterOwnershipProofAsync(user, cancellationToken);
+
+            // The password was chosen by whoever registered. Unless the link was opened in that browser, don't
+            // let it unlock the account: the mailbox owner chooses their own.
+            if (!openedInRegisteringBrowser && await userManager.HasPasswordAsync(user))
+            {
+                ThrowIfFailed(await userManager.RemovePasswordAsync(user), "remove the registration password");
+                passwordRemoved = true;
+            }
         }
 
-        IdentityResult result = await userManager.AddLoginAsync(user, login);
-        if (!result.Succeeded)
-        {
-            return false;
-        }
-
+        // Link a login that was waiting for this confirmation, but only if this browser holds that same login.
+        bool linked = pending is not null
+            && externalLoginInThisBrowser is not null
+            && string.Equals(pending.LoginProvider, externalLoginInThisBrowser.LoginProvider, StringComparison.Ordinal)
+            && string.Equals(pending.ProviderKey, externalLoginInThisBrowser.ProviderKey, StringComparison.Ordinal)
+            && (await userManager.AddLoginAsync(user, externalLoginInThisBrowser)).Succeeded;
         await userManager.RemoveAuthenticationTokenAsync(user, PendingExternalLoginTokenProvider, PendingExternalLoginTokenName);
-        return true;
+
+        string? providerName = pending?.ProviderDisplayName ?? pending?.LoginProvider;
+        if (linked)
+        {
+            return new EmailConfirmationResult(EmailConfirmationStatus.ExternalLoginLinked, providerName);
+        }
+        if (await HasNoSignInMethodAsync(user))
+        {
+            if (pending is not null && !passwordRemoved)
+            {
+                return new EmailConfirmationResult(EmailConfirmationStatus.SignInWithProviderAgain, providerName);
+            }
+
+            // Generated last, after every security-stamp change above, so the token stays valid.
+            return new EmailConfirmationResult(
+                EmailConfirmationStatus.ChoosePassword,
+                PasswordResetToken: await userManager.GeneratePasswordResetTokenAsync(user));
+        }
+        return new EmailConfirmationResult(EmailConfirmationStatus.Confirmed);
     }
 
-    /// <summary>
-    /// Call when someone has just proven control of the account's email (first confirmation or a password reset).
-    /// Removes every external login and revokes every MCP token, because any of them may have been added by
-    /// someone else before that proof, then rotates the security stamp so existing sessions and tokens end.
-    /// </summary>
-    public async Task RemoveCredentialsAddedBeforeOwnershipProofAsync(EssentialCSharpWebUser user, CancellationToken cancellationToken = default)
+    public async Task SecureAccountAfterOwnershipProofAsync(EssentialCSharpWebUser user, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
         foreach (UserLoginInfo login in await userManager.GetLoginsAsync(user))
         {
-            IdentityResult removed = await userManager.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
-            if (!removed.Succeeded)
-            {
-                throw new InvalidOperationException(
-                    $"Could not remove the {login.LoginProvider} login: {string.Join("; ", removed.Errors.Select(e => e.Description))}");
-            }
+            ThrowIfFailed(await userManager.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey), $"remove the {login.LoginProvider} login");
         }
+        ThrowIfFailed(
+            await userManager.RemoveAuthenticationTokenAsync(user, PendingExternalLoginTokenProvider, PendingExternalLoginTokenName),
+            "remove the pending external login");
 
         await mcpApiTokenService.RevokeAllTokensAsync(user.Id, cancellationToken);
 
-        IdentityResult stampResult = await userManager.UpdateSecurityStampAsync(user);
-        if (!stampResult.Succeeded)
-        {
-            throw new InvalidOperationException(
-                $"Could not rotate the security stamp: {string.Join("; ", stampResult.Errors.Select(e => e.Description))}");
-        }
+        ThrowIfFailed(await userManager.SetLockoutEndDateAsync(user, null), "clear the lockout");
+        ThrowIfFailed(await userManager.ResetAccessFailedCountAsync(user), "reset the failed sign-in count");
+        ThrowIfFailed(await userManager.UpdateSecurityStampAsync(user), "rotate the security stamp");
     }
 
     private async Task<PendingExternalLogin?> GetPendingExternalLoginAsync(EssentialCSharpWebUser user)
@@ -111,6 +176,14 @@ public sealed class AccountOwnershipService(
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    private static void ThrowIfFailed(IdentityResult result, string action)
+    {
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException($"Could not {action}: {string.Join("; ", result.Errors.Select(e => e.Description))}");
         }
     }
 

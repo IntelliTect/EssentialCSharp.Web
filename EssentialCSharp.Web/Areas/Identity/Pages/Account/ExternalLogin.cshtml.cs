@@ -1,10 +1,9 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using EssentialCSharp.Web.Areas.Identity.Data;
 using EssentialCSharp.Web.Areas.Identity.Services;
-using EssentialCSharp.Web.Extensions;
 using EssentialCSharp.Web.Services;
 using EssentialCSharp.Web.Services.Referrals;
 using Microsoft.AspNetCore.Authorization;
@@ -23,13 +22,12 @@ public partial class ExternalLoginModel(
     UserManager<EssentialCSharpWebUser> userManager,
     IUserStore<EssentialCSharpWebUser> userStore,
     ILogger<ExternalLoginModel> logger,
-    IEmailSender emailSender,
     IUserEmailStore<EssentialCSharpWebUser> emailStore,
     IReferralService referralService,
     ICaptchaValidationService captchaValidationService,
     IOptions<CaptchaOptions> captchaOptions,
-    IOptions<SiteSettings> siteSettings,
-    AccountOwnershipService accountOwnershipService) : PageModel
+    IAccountOwnershipService accountOwnershipService,
+    IdentityEmailService identityEmailService) : PageModel
 {
     private InputModel? _Input;
     [BindProperty]
@@ -178,7 +176,8 @@ public partial class ExternalLoginModel(
                     LogUserCreatedWithProvider(logger, info.LoginProvider);
                     try
                     {
-                        return await SendConfirmationEmail(returnUrl, info, user);
+                        await SendConfirmationEmailAsync(info, user, Input.Email);
+                        return ConfirmationSent(Input.Email);
                     }
                     catch (EmailSendException)
                     {
@@ -194,64 +193,48 @@ public partial class ExternalLoginModel(
                     ModelState.AddModelError(string.Empty, error.Description);
                 }
             }
-            else if (!existingUser.EmailConfirmed || await IsAwaitingExternalLoginAsync(existingUser))
+            else
             {
+                if (!existingUser.EmailConfirmed || await accountOwnershipService.HasNoSignInMethodAsync(existingUser))
+                {
                 // The account is unconfirmed, or it was created on this page and its login was never linked
                 // (for example, the link was opened in another browser). Proving the mailbox again from this
                 // browser links this login. Accounts that can already sign in link logins from Manage instead.
-                try
-                {
-                    IdentityResult pending = await accountOwnershipService.SetPendingExternalLoginAsync(existingUser, info);
-                    if (pending.Succeeded)
+                    try
                     {
-                        await SendConfirmationEmail(returnUrl, info, existingUser);
+                        IdentityResult pending = await accountOwnershipService.SetPendingExternalLoginAsync(existingUser, info);
+                        if (pending.Succeeded)
+                        {
+                            await SendConfirmationEmailAsync(info, existingUser, Input.Email);
+                        }
+                    }
+                    catch (EmailSendException)
+                    {
+                        // The email is only attempted when the address belongs to an existing account, so a visible
+                        // error would reveal that. Log it and show the same result as on success.
+                        LogConfirmationEmailNotSent(logger);
                     }
                 }
-                catch (EmailSendException)
-                {
-                    // The email is only attempted when the address belongs to an existing account, so a visible
-                    // error would reveal that. Log it and fall through to the same message shown on success.
-                    LogConfirmationEmailNotSent(logger);
-                }
+
+                // Same response as for a new account, so this page can't tell anyone which emails are registered.
+                return ConfirmationSent(Input.Email);
             }
         }
 
-        ModelState.AddModelError(string.Empty, "Please check confirmation email to complete registration.");
         return Page();
     }
 
-    private async Task<bool> IsAwaitingExternalLoginAsync(EssentialCSharpWebUser user) =>
-        !await userManager.HasPasswordAsync(user)
-        && (await userManager.GetLoginsAsync(user)).Count == 0;
+    private RedirectToPageResult ConfirmationSent(string email) =>
+        RedirectToPage("./RegisterConfirmation", new { Email = email });
 
-    private async Task<IActionResult> SendConfirmationEmail(string returnUrl, ExternalLoginInfo info, EssentialCSharpWebUser user)
+    // The account can't be used until its email is confirmed, and the external login is linked only then.
+    private Task SendConfirmationEmailAsync(ExternalLoginInfo info, EssentialCSharpWebUser user, string email)
     {
-        if (Input.Email is null)
-        {
-            ErrorMessage = "Error: Email may not be null.";
-            return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
-        }
-        string userId = await userManager.GetUserIdAsync(user);
-        string code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-        string? callbackUrl = Url.EmailPageLink(
-            siteSettings.Value,
-            "/Account/ConfirmEmail",
-            values: new { area = "Identity", userId = userId, code = code });
-
-        if (callbackUrl is null)
-        {
-            ErrorMessage = "Error: callback url unexpectedly null.";
-            return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
-        }
-
         string providerName = HtmlEncoder.Default.Encode(info.ProviderDisplayName ?? info.LoginProvider);
-        await emailSender.SendEmailAsync(Input.Email, "Confirm your email",
-            $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>clicking here</a>. " +
-            $"Open the link in the browser you used to sign in with {providerName} so that sign-in is linked to your account.");
-
-        // The account can't be used until its email is confirmed, and the external login is linked only then.
-        return RedirectToPage("./RegisterConfirmation", new { Email = Input.Email });
+        return identityEmailService.SendEmailConfirmationAsync(
+            user,
+            email,
+            additionalHtml: $"Open the link in the browser you used to sign in with {providerName} so that sign-in is linked to your account.");
     }
 
     private EssentialCSharpWebUser CreateUser()

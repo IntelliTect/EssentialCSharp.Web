@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using EssentialCSharp.Web.Areas.Identity.Data;
 using EssentialCSharp.Web.Areas.Identity.Services;
-using EssentialCSharp.Web.Extensions;
 using EssentialCSharp.Web.Models;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -21,11 +20,10 @@ public partial class RegisterModel(
     IUserStore<EssentialCSharpWebUser> userStore,
     SignInManager<EssentialCSharpWebUser> signInManager,
     ILogger<RegisterModel> logger,
-    IEmailSender emailSender,
     ICaptchaValidationService captchaValidationService,
     IOptions<CaptchaOptions> optionsAccessor,
     IUserEmailStore<EssentialCSharpWebUser> emailStore,
-    IOptions<SiteSettings> siteSettings,
+    IdentityEmailService identityEmailService,
     RegistrationBrowserBinding registrationBrowserBinding) : PageModel
 {
     public string CaptchaSiteKey { get; } = optionsAccessor.Value.SiteKey ?? string.Empty;
@@ -124,18 +122,6 @@ public partial class RegisterModel(
             string userId = await userManager.GetUserIdAsync(user);
             // The password chosen here stays usable only if the confirmation link is opened in this browser.
             registrationBrowserBinding.Issue(HttpContext, userId);
-            string code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-            code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-            string? callbackUrl = Url.EmailPageLink(
-                siteSettings.Value,
-                "/Account/ConfirmEmail",
-                values: new { area = "Identity", userId = userId, code = code, returnUrl = returnUrl });
-
-            if (callbackUrl is null)
-            {
-                ModelState.AddModelError(string.Empty, "Error: callback url unexpectedly null.");
-                return Page();
-            }
             if (Input.Email is null)
             {
                 ModelState.AddModelError(string.Empty, "Error: Email may not be null.");
@@ -143,8 +129,7 @@ public partial class RegisterModel(
             }
             try
             {
-                await emailSender.SendEmailAsync(Input.Email, "Confirm your email",
-                    $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>clicking here</a>.");
+                await identityEmailService.SendEmailConfirmationAsync(user, Input.Email, returnUrl);
             }
             catch (EmailSendException)
             {

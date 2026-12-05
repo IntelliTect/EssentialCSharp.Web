@@ -18,6 +18,9 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     private static async Task<HttpResponseMessage> RegisterWithExternalLoginAsync(Browser browser, string email, string captchaResponse = "test-captcha-response") =>
         await browser.PostFormAsync(ConfirmationUrl, new() { ["Input.Email"] = email }, getUrl: CallbackUrl, captchaResponse: captchaResponse);
 
+    private static string? WithoutEmail(HttpResponseMessage response, string email) =>
+        Uri.UnescapeDataString(response.Headers.Location?.OriginalString ?? string.Empty).Replace(email, "{email}", StringComparison.OrdinalIgnoreCase);
+
     private static Browser BrowserSignedInToProvider(IdentityFlowHarness harness, string providerKey)
     {
         Browser browser = harness.NewBrowser();
@@ -28,7 +31,7 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationPost_DoesNotLinkTheExternalLoginBeforeTheEmailIsConfirmed()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string victimEmail = IdentityFlowHarness.UniqueEmail("victim");
         Browser attacker = BrowserSignedInToProvider(harness, "attacker-gh-1");
 
@@ -37,7 +40,6 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
         EssentialCSharpWebUser? user = await harness.FindUserAsync(victimEmail);
         using (Assert.Multiple())
         {
-            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
             await Assert.That(user).IsNotNull();
             await Assert.That(user!.EmailConfirmed).IsFalse();
             await Assert.That(await harness.GetLoginsAsync(victimEmail)).IsEmpty();
@@ -47,14 +49,13 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task PreRegisteredExternalLogin_DoesNotSignInAfterTheOwnerConfirmsAndResetsThePassword()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string victimEmail = IdentityFlowHarness.UniqueEmail("victim");
         Browser attacker = BrowserSignedInToProvider(harness, "attacker-gh-2");
         Browser owner = harness.NewBrowser();
 
         using HttpResponseMessage registered = await RegisterWithExternalLoginAsync(attacker, victimEmail);
-        using HttpResponseMessage confirmed = await owner.GetAsync(
-            IdentityFlowHarness.PathAndQuery(harness.LinkFromEmail(victimEmail, "Confirm your email")));
+        using HttpResponseMessage confirmed = await harness.ConfirmEmailAsync(owner, victimEmail);
         await harness.ResetPasswordThroughPagesAsync(owner, victimEmail, IdentityFlowHarness.StrongPassword);
 
         // The attacker replays the provider callback, as they would after the owner adopted the account.
@@ -74,13 +75,13 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationLink_OpenedInTheBrowserHoldingTheExternalLogin_LinksItAndAllowsSignIn()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("reader");
         Browser reader = BrowserSignedInToProvider(harness, "reader-gh-1");
 
         using HttpResponseMessage registered = await RegisterWithExternalLoginAsync(reader, email);
         string confirmLink = harness.LinkFromEmail(email, "Confirm your email");
-        using HttpResponseMessage confirmed = await reader.GetAsync(IdentityFlowHarness.PathAndQuery(confirmLink));
+        using HttpResponseMessage confirmed = await reader.PostFormAsync(IdentityFlowHarness.PathAndQuery(confirmLink), []);
         string confirmedBody = await confirmed.Content.ReadAsStringAsync();
 
         Browser later = BrowserSignedInToProvider(harness, "reader-gh-1");
@@ -99,14 +100,13 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationLink_OpenedWithADifferentExternalLogin_LinksNeither()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string victimEmail = IdentityFlowHarness.UniqueEmail("victim");
         Browser attacker = BrowserSignedInToProvider(harness, "attacker-gh-3");
         Browser owner = BrowserSignedInToProvider(harness, "owner-gh-3");
 
         using HttpResponseMessage registered = await RegisterWithExternalLoginAsync(attacker, victimEmail);
-        using HttpResponseMessage confirmed = await owner.GetAsync(
-            IdentityFlowHarness.PathAndQuery(harness.LinkFromEmail(victimEmail, "Confirm your email")));
+        using HttpResponseMessage confirmed = await harness.ConfirmEmailAsync(owner, victimEmail);
 
         await Assert.That(await harness.GetLoginsAsync(victimEmail)).IsEmpty();
     }
@@ -114,21 +114,19 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationLink_OpenedInAnotherBrowser_CanBeFinishedBySigningInAgain()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("reader");
         Browser desktop = BrowserSignedInToProvider(harness, "reader-gh-4");
         Browser phone = harness.NewBrowser();
 
         using HttpResponseMessage registered = await RegisterWithExternalLoginAsync(desktop, email);
-        using HttpResponseMessage confirmedOnPhone = await phone.GetAsync(
-            IdentityFlowHarness.PathAndQuery(harness.LinkFromEmail(email, "Confirm your email")));
+        using HttpResponseMessage confirmedOnPhone = await harness.ConfirmEmailAsync(phone, email);
         string phoneBody = await confirmedOnPhone.Content.ReadAsStringAsync();
 
         // Signing in with the provider again and re-entering the email sends a fresh link for this browser.
         Browser desktopAgain = BrowserSignedInToProvider(harness, "reader-gh-4");
         using HttpResponseMessage registeredAgain = await RegisterWithExternalLoginAsync(desktopAgain, email);
-        using HttpResponseMessage confirmedOnDesktop = await desktopAgain.GetAsync(
-            IdentityFlowHarness.PathAndQuery(harness.LinkFromEmail(email, "Confirm your email")));
+        using HttpResponseMessage confirmedOnDesktop = await harness.ConfirmEmailAsync(desktopAgain, email);
 
         using (Assert.Multiple())
         {
@@ -141,7 +139,7 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationPost_ForAConfirmedAccountThatCanSignIn_SendsNoLinkEmail()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("member");
         await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
         Browser attacker = BrowserSignedInToProvider(harness, "attacker-gh-5");
@@ -150,9 +148,27 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
 
         using (Assert.Multiple())
         {
-            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
             await Assert.That(harness.Email.CountTo(email)).IsEqualTo(0);
             await Assert.That(await harness.GetLoginsAsync(email)).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task ConfirmationPost_RespondsTheSameForNewAndRegisteredEmails()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string registeredEmail = IdentityFlowHarness.UniqueEmail("member");
+        await harness.CreateConfirmedUserAsync(registeredEmail, IdentityFlowHarness.StrongPassword);
+        string newEmail = IdentityFlowHarness.UniqueEmail("newcomer");
+
+        using HttpResponseMessage forRegistered = await RegisterWithExternalLoginAsync(BrowserSignedInToProvider(harness, "probe-gh-1"), registeredEmail);
+        using HttpResponseMessage forNew = await RegisterWithExternalLoginAsync(BrowserSignedInToProvider(harness, "probe-gh-2"), newEmail);
+
+        // Only the email differs, so the responses must be indistinguishable apart from it.
+        using (Assert.Multiple())
+        {
+            await Assert.That(forRegistered.StatusCode).IsEqualTo(forNew.StatusCode);
+            await Assert.That(WithoutEmail(forRegistered, registeredEmail)).IsEqualTo(WithoutEmail(forNew, newEmail));
         }
     }
 
@@ -161,7 +177,7 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Arguments("invalid-captcha-test-token")]
     public async Task ConfirmationPost_WithoutAValidCaptcha_CreatesNoAccountAndSendsNoEmail(string captchaResponse)
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("anyone");
         Browser browser = BrowserSignedInToProvider(harness, "bot-gh-1");
 
@@ -180,7 +196,7 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
     [Test]
     public async Task FirstConfirmation_RemovesExternalLoginsLinkedWhileTheEmailWasUnverified()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string victimEmail = IdentityFlowHarness.UniqueEmail("victim");
         // An account pre-linked before this fix shipped: unconfirmed, with someone's provider login on it.
         string confirmLink = await harness.InScopeAsync(async sp =>
@@ -193,7 +209,7 @@ public class ExternalLoginAccountLinkingTests : IntegrationTestBase
             return $"/Identity/Account/ConfirmEmail?userId={user.Id}&code={Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(System.Text.Encoding.UTF8.GetBytes(code))}";
         });
 
-        using HttpResponseMessage confirmed = await harness.NewBrowser().GetAsync(confirmLink);
+        using HttpResponseMessage confirmed = await harness.NewBrowser().PostFormAsync(confirmLink, []);
         Browser attacker = BrowserSignedInToProvider(harness, "attacker-gh-6");
         using HttpResponseMessage callback = await attacker.GetAsync(CallbackUrl);
 

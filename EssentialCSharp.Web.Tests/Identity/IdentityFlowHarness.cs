@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,25 +19,28 @@ namespace EssentialCSharp.Web.Tests.Identity;
 
 /// <summary>
 /// Drives the Identity pages over HTTP the way separate people in separate browsers would, with email captured
-/// instead of sent. Used by the account-takeover regression tests.
+/// instead of sent. Used by the account-takeover regression tests. Dispose it to shut its test host down.
 /// </summary>
-internal sealed class IdentityFlowHarness
+internal sealed class IdentityFlowHarness : IAsyncDisposable
 {
     public const string ApplicationCookieName = ".AspNetCore.Identity.Application";
 
-    // Not in the bundled top-100,000 list, and the Have I Been Pwned lookup is stubbed out.
+    // Not in the bundled top-100,000 list, and the shared test factory stubs out the Have I Been Pwned lookup.
     public const string StrongPassword = "Quiet-Harbor-Lantern-4821";
     public const string OtherStrongPassword = "Copper-Meadow-Violin-7305";
 
-    private readonly Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> _factory;
+    private readonly WebApplicationFactory<Program> _factory;
 
-    public IdentityFlowHarness(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> baseFactory, string? hostHeader = null)
+    public IdentityFlowHarness(
+        WebApplicationFactory<Program> baseFactory,
+        string? hostHeader = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         _factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Email);
-            services.AddHttpClient("HaveIBeenPwned").ConfigurePrimaryHttpMessageHandler(() => new NotPwnedHandler());
+            configureServices?.Invoke(services);
         }));
         HostHeader = hostHeader;
     }
@@ -49,9 +53,14 @@ internal sealed class IdentityFlowHarness
 
     public static string UniqueEmail(string prefix) => $"{prefix}-{Guid.NewGuid():N}@example.test";
 
-    public Browser NewBrowser() => new(
-        _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false }),
-        HostHeader);
+    public Browser NewBrowser()
+    {
+        CookieContainer cookies = new();
+        HttpClient client = _factory.CreateDefaultClient(new CookieContainerHandler(cookies));
+        return new Browser(client, cookies, HostHeader);
+    }
+
+    public ValueTask DisposeAsync() => _factory.DisposeAsync();
 
     public async Task<T> InScopeAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
@@ -105,7 +114,7 @@ internal sealed class IdentityFlowHarness
         return (options.Cookie.Name!, options.TicketDataFormat.Protect(ticket));
     }
 
-    /// <summary>Returns the path and query of the link in the last email with this subject sent to this address.</summary>
+    /// <summary>Returns the link in the last email with this subject sent to this address.</summary>
     public string LinkFromEmail(string to, string subject)
     {
         string body = Email.Last(to, subject).Body;
@@ -119,11 +128,18 @@ internal sealed class IdentityFlowHarness
 
     public static string PathAndQuery(string absoluteLink) => new Uri(absoluteLink).PathAndQuery;
 
-    /// <summary>Extracts and decodes the <c>code</c> query value of an emailed reset link.</summary>
+    /// <summary>Extracts and decodes the <c>code</c> query value of an emailed link.</summary>
     public static string DecodeCode(string link)
     {
         string code = Regex.Match(link, "[?&]code=([^&]+)").Groups[1].Value;
         return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(WebUtility.UrlDecode(code)));
+    }
+
+    /// <summary>Opens the last confirmation link sent to <paramref name="email"/> and presses "Confirm my email".</summary>
+    public Task<HttpResponseMessage> ConfirmEmailAsync(Browser browser, string email)
+    {
+        string link = PathAndQuery(LinkFromEmail(email, "Confirm your email"));
+        return browser.PostFormAsync(link, []);
     }
 
     /// <summary>Resets the password through the ForgotPassword and ResetPassword pages.</summary>
@@ -167,32 +183,18 @@ internal sealed class IdentityFlowHarness
 
         public int CountTo(string to) => Sent.Count(m => m.To == to);
     }
-
-    private sealed class NotPwnedHandler : HttpMessageHandler
-    {
-        // The response is handed to the HttpClient pipeline; whoever made the request disposes it.
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(CreateNoMatchesResponse());
-
-        private static HttpResponseMessage CreateNoMatchesResponse()
-        {
-            HttpResponseMessage response = new(HttpStatusCode.OK);
-            response.Content = new StringContent(string.Empty);
-            return response;
-        }
-    }
 }
 
 /// <summary>One person's browser: keeps its own cookies and fills in antiforgery and captcha fields.</summary>
-internal sealed class Browser(HttpClient client, string? hostHeader)
+internal sealed class Browser(HttpClient client, CookieContainer cookies, string? hostHeader)
 {
-    private readonly Dictionary<string, string> _Cookies = new(StringComparer.Ordinal);
+    private static readonly Uri _SiteRoot = new("http://localhost/");
 
-    public bool HasCookie(string name) => _Cookies.ContainsKey(name);
+    public bool HasCookie(string name) => cookies.GetCookies(_SiteRoot).Any(c => c.Name == name && !c.Expired);
 
-    public void SetCookie(string name, string value) => _Cookies[name] = value;
+    public string? GetCookie(string name) => cookies.GetCookies(_SiteRoot).FirstOrDefault(c => c.Name == name && !c.Expired)?.Value;
 
-    public void SetCookie((string Name, string Value) cookie) => _Cookies[cookie.Name] = cookie.Value;
+    public void SetCookie((string Name, string Value) cookie) => cookies.Add(_SiteRoot, new Cookie(cookie.Name, cookie.Value, "/"));
 
     public Task<HttpResponseMessage> GetAsync(string url) => SendAsync(HttpMethod.Get, url);
 
@@ -203,36 +205,11 @@ internal sealed class Browser(HttpClient client, string? hostHeader)
         {
             request.Headers.Host = hostHeader;
         }
-        if (_Cookies.Count > 0)
-        {
-            request.Headers.Add("Cookie", string.Join("; ", _Cookies.Select(kv => $"{kv.Key}={kv.Value}")));
-        }
         if (form is not null)
         {
             request.Content = new FormUrlEncodedContent(form);
         }
-
-        HttpResponseMessage response = await client.SendAsync(request);
-        if (response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? values))
-        {
-            foreach (string header in values)
-            {
-                string pair = header.Split(';')[0];
-                int separator = pair.IndexOf('=', StringComparison.Ordinal);
-                string name = pair[..separator];
-                string value = pair[(separator + 1)..];
-                bool deleted = value.Length == 0 || header.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase);
-                if (deleted)
-                {
-                    _Cookies.Remove(name);
-                }
-                else
-                {
-                    _Cookies[name] = value;
-                }
-            }
-        }
-        return response;
+        return await client.SendAsync(request);
     }
 
     /// <summary>GETs the form page for its antiforgery token, then POSTs the form with a passing captcha response.</summary>

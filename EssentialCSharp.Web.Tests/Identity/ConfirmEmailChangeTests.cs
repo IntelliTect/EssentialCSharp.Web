@@ -33,6 +33,7 @@ public class ConfirmEmailChangeTests : IntegrationTestBase
     public async Task ChangeEmailMessage_DescribesTheChangeRatherThanARegistration()
     {
         (IdentityFlowHarness harness, _, _, string newEmail, _) = await RequestChangeAsync(Factory.Inner);
+        await using IdentityFlowHarness ownedHarness = harness;
 
         string body = harness.Email.Last(newEmail, "Confirm your email change").Body;
         await Assert.That(body).Contains("change the email address");
@@ -42,6 +43,7 @@ public class ConfirmEmailChangeTests : IntegrationTestBase
     public async Task AnonymousClickOnTheChangeLink_DoesNotChangeTheEmail()
     {
         (IdentityFlowHarness harness, _, string requesterEmail, string newEmail, string link) = await RequestChangeAsync(Factory.Inner);
+        await using IdentityFlowHarness ownedHarness = harness;
 
         using HttpResponseMessage click = await harness.NewBrowser().GetAsync(link);
 
@@ -58,6 +60,7 @@ public class ConfirmEmailChangeTests : IntegrationTestBase
     public async Task ClickByADifferentSignedInUser_DoesNotChangeTheEmail()
     {
         (IdentityFlowHarness harness, _, string requesterEmail, string newEmail, string link) = await RequestChangeAsync(Factory.Inner);
+        await using IdentityFlowHarness ownedHarness = harness;
         string otherEmail = IdentityFlowHarness.UniqueEmail("other");
         await harness.CreateConfirmedUserAsync(otherEmail, IdentityFlowHarness.StrongPassword);
         Browser other = harness.NewBrowser();
@@ -79,6 +82,7 @@ public class ConfirmEmailChangeTests : IntegrationTestBase
     public async Task ClickByTheSignedInRequester_ChangesTheEmail()
     {
         (IdentityFlowHarness harness, Browser requester, string requesterEmail, string newEmail, string link) = await RequestChangeAsync(Factory.Inner);
+        await using IdentityFlowHarness ownedHarness = harness;
 
         using HttpResponseMessage click = await requester.GetAsync(link);
         string body = await click.Content.ReadAsStringAsync();

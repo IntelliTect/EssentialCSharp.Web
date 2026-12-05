@@ -87,6 +87,21 @@ public class IdentityEmailFailureTests
     private static IOptions<SiteSettings> SiteSettingsAccessor() =>
         Options.Create(new SiteSettings { BaseUrl = "https://example.test" });
 
+    private static IdentityEmailService CreateEmailService(Mock<UserManager<EssentialCSharpWebUser>> userManager, IEmailSender sender) =>
+        new(userManager.Object, sender, new FixedLinkGenerator(), SiteSettingsAccessor());
+
+    /// <summary>Returns the same absolute link for every page, so these tests don't need routing.</summary>
+    private sealed class FixedLinkGenerator : LinkGenerator
+    {
+        public override string? GetPathByAddress<TAddress>(HttpContext httpContext, TAddress address, RouteValueDictionary values, RouteValueDictionary? ambientValues = null, PathString? pathBase = null, FragmentString fragment = default, LinkOptions? options = null) => "/Identity/Account/Callback";
+
+        public override string? GetPathByAddress<TAddress>(TAddress address, RouteValueDictionary values, PathString pathBase = default, FragmentString fragment = default, LinkOptions? options = null) => "/Identity/Account/Callback";
+
+        public override string? GetUriByAddress<TAddress>(HttpContext httpContext, TAddress address, RouteValueDictionary values, RouteValueDictionary? ambientValues = null, string? scheme = null, HostString? host = null, PathString? pathBase = null, FragmentString fragment = default, LinkOptions? options = null) => CallbackUrl;
+
+        public override string? GetUriByAddress<TAddress>(TAddress address, RouteValueDictionary values, string? scheme, HostString host, PathString pathBase = default, FragmentString fragment = default, LinkOptions? options = null) => CallbackUrl;
+    }
+
     private static Mock<IEmailSender> CreateFailingSender()
     {
         Mock<IEmailSender> sender = new();
@@ -271,11 +286,10 @@ public class IdentityEmailFailureTests
             Mock.Of<IUserStore<EssentialCSharpWebUser>>(),
             CreateSignInManager(userManager.Object).Object,
             logger ?? NullLogger<RegisterModel>.Instance,
-            sender,
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),
             Mock.Of<IUserEmailStore<EssentialCSharpWebUser>>(),
-            SiteSettingsAccessor(),
+            CreateEmailService(userManager, sender),
             new RegistrationBrowserBinding(new EphemeralDataProtectionProvider(), Options.Create(new DataProtectionTokenProviderOptions())));
         model.Input = new RegisterModel.InputModel
         {
@@ -340,11 +354,10 @@ public class IdentityEmailFailureTests
     {
         ForgotPasswordModel model = new(
             userManager.Object,
-            sender,
+            CreateEmailService(userManager, sender),
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),
-            logger ?? NullLogger<ForgotPasswordModel>.Instance,
-            SiteSettingsAccessor());
+            logger ?? NullLogger<ForgotPasswordModel>.Instance);
         model.Input = new ForgotPasswordModel.InputModel { Email = UserEmail };
         return model;
     }
@@ -405,11 +418,10 @@ public class IdentityEmailFailureTests
     {
         ResendEmailConfirmationModel model = new(
             userManager.Object,
-            sender,
+            CreateEmailService(userManager, sender),
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),
-            logger ?? NullLogger<ResendEmailConfirmationModel>.Instance,
-            SiteSettingsAccessor());
+            logger ?? NullLogger<ResendEmailConfirmationModel>.Instance);
         model.Input = new ResendEmailConfirmationModel.InputModel { Email = UserEmail };
         return model;
     }
@@ -463,7 +475,7 @@ public class IdentityEmailFailureTests
         Mock<UserManager<EssentialCSharpWebUser>> userManager = CreateUserManager();
         userManager.Setup(m => m.GetUserAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(new EssentialCSharpWebUser());
         userManager.Setup(m => m.GetEmailAsync(It.IsAny<EssentialCSharpWebUser>())).ReturnsAsync("old@example.com");
-        return new EmailModel(userManager.Object, CreateSignInManager(userManager.Object).Object, sender, logger ?? NullLogger<EmailModel>.Instance, SiteSettingsAccessor());
+        return new EmailModel(userManager.Object, CreateSignInManager(userManager.Object).Object, CreateEmailService(userManager, sender), logger ?? NullLogger<EmailModel>.Instance);
     }
 
     // ExternalLogin confirmation
@@ -491,7 +503,7 @@ public class IdentityEmailFailureTests
     }
 
     [Test]
-    public async Task ExternalLogin_ExistingUnconfirmedUser_WhenEmailFails_ShowsTheSameMessageAsSuccess()
+    public async Task ExternalLogin_ExistingUnconfirmedUser_WhenEmailFails_RespondsTheSameAsSuccess()
     {
         Mock<UserManager<EssentialCSharpWebUser>> failingManager = CreateUserManager();
         failingManager.Setup(m => m.FindByEmailAsync(UserEmail)).ReturnsAsync(new EssentialCSharpWebUser { EmailConfirmed = false });
@@ -506,8 +518,8 @@ public class IdentityEmailFailureTests
 
         using (Assert.Multiple())
         {
-            await Assert.That(failingResult).IsTypeOf<PageResult>();
-            await Assert.That(succeedingResult).IsTypeOf<PageResult>();
+            await Assert.That(((RedirectToPageResult)failingResult).PageName).IsEqualTo("./RegisterConfirmation");
+            await Assert.That(((RedirectToPageResult)succeedingResult).PageName).IsEqualTo("./RegisterConfirmation");
             await Assert.That(ModelErrors(failing)).IsEquivalentTo(ModelErrors(succeeding));
             await Assert.That(TempDataStatusMessage(failing)).IsNull();
         }
@@ -519,19 +531,21 @@ public class IdentityEmailFailureTests
         signInManager.Setup(m => m.GetExternalLoginInfoAsync(It.IsAny<string?>())).ReturnsAsync(
             new ExternalLoginInfo(new ClaimsPrincipal(new ClaimsIdentity()), "GitHub", "provider-key", "GitHub"));
 
+        Mock<IAccountOwnershipService> accountOwnership = new();
+        accountOwnership.Setup(s => s.SetPendingExternalLoginAsync(It.IsAny<EssentialCSharpWebUser>(), It.IsAny<UserLoginInfo>()))
+            .ReturnsAsync(IdentityResult.Success);
+
         ExternalLoginModel model = new(
             signInManager.Object,
             userManager.Object,
             Mock.Of<IUserStore<EssentialCSharpWebUser>>(),
             logger ?? NullLogger<ExternalLoginModel>.Instance,
-            sender,
             Mock.Of<IUserEmailStore<EssentialCSharpWebUser>>(),
             Mock.Of<IReferralService>(),
             CreatePassingCaptcha().Object,
             CaptchaOptionsAccessor(),
-            SiteSettingsAccessor(),
-            // The token service is not reached by the confirmation handler.
-            new AccountOwnershipService(userManager.Object, new McpApiTokenService(null!)));
+            accountOwnership.Object,
+            CreateEmailService(userManager, sender));
         model.Input = new ExternalLoginModel.InputModel { Email = UserEmail };
         return model;
     }

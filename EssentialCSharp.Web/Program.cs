@@ -117,6 +117,10 @@ public partial class Program
             .AddUserSecrets<Program>()
             .AddEnvironmentVariables();
 
+        // Re-check the security stamp often, so sessions end within a minute of a password reset or of the
+        // first email confirmation removing someone else's access (the default re-check interval is 30 minutes).
+        builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
+
         builder.Services.ConfigureApplicationCookie(options =>
         {
             options.Cookie.HttpOnly = true;
@@ -194,7 +198,8 @@ public partial class Program
 
         // MCP server — always enabled, authenticated via opaque DB-backed tokens.
         builder.Services.AddScoped<McpApiTokenService>();
-        builder.Services.AddScoped<AccountOwnershipService>();
+        builder.Services.AddScoped<IAccountOwnershipService, AccountOwnershipService>();
+        builder.Services.AddScoped<IdentityEmailService>();
         builder.Services.AddScoped<RegistrationBrowserBinding>();
 
         builder.Services.AddMemoryCache();

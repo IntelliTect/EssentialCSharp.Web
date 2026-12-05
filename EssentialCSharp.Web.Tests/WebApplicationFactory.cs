@@ -1,5 +1,7 @@
 using System.Data.Common;
 using EssentialCSharp.Chat.Common.Services;
+using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Areas.Identity.Services.PasswordValidators;
 using EssentialCSharp.Web.Data;
 using EssentialCSharp.Web.Models;
 using EssentialCSharp.Web.Services;
@@ -108,6 +110,10 @@ public sealed class WebApplicationFactory : TestWebApplicationFactory<Program>
             // chat availability behavior rather than captcha service reachability.
             services.RemoveAll<ICaptchaService>();
             services.AddSingleton<ICaptchaService, PassingCaptchaService>();
+
+            // Keep password validation off the network: the Have I Been Pwned range lookup always reports no match.
+            services.AddHttpClient(PwnedPasswordValidator<EssentialCSharpWebUser>.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new NotPwnedHandler());
         });
     }
 
@@ -168,6 +174,20 @@ public sealed class WebApplicationFactory : TestWebApplicationFactory<Program>
         }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class NotPwnedHandler : HttpMessageHandler
+    {
+        // The response is handed to the HttpClient pipeline; the validator disposes it.
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(CreateNoMatchesResponse());
+
+        private static HttpResponseMessage CreateNoMatchesResponse()
+        {
+            HttpResponseMessage response = new(System.Net.HttpStatusCode.OK);
+            response.Content = new StringContent(string.Empty);
+            return response;
+        }
     }
 
     private sealed class PassingCaptchaService : ICaptchaService

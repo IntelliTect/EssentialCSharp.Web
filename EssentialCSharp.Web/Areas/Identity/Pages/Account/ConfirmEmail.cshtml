@@ -5,10 +5,22 @@
 }
 
 <h1>@ViewData["Title"]</h1>
-<partial name="_StatusMessage" model="Model.StatusMessage" />
-@if (Model.SetPasswordUrl is not null)
+@if (Model.Submitted)
 {
-    <p>
-        <a id="set-password-link" class="btn btn-primary" href="@Model.SetPasswordUrl">Choose a password</a>
-    </p>
+    <partial name="_StatusMessage" model="Model.StatusMessage" />
+    @if (Model.SetPasswordUrl is not null)
+    {
+        <p>
+            <a id="set-password-link" class="btn btn-primary" href="@Model.SetPasswordUrl">Choose a password</a>
+        </p>
+    }
+}
+else
+{
+    <p>Select the button below to confirm your email address.</p>
+    <form id="confirm-email-form" method="post">
+        <input type="hidden" asp-for="UserId" />
+        <input type="hidden" asp-for="Code" />
+        <button id="confirm-email-button" type="submit" class="btn btn-primary">Confirm my email</button>
+    </form>
 }

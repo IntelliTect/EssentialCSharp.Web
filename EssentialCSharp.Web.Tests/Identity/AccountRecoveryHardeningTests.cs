@@ -16,7 +16,7 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     [Test]
     public async Task RegisterConfirmation_LooksTheSameForRegisteredAndUnknownEmails()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string registered = IdentityFlowHarness.UniqueEmail("registered");
         await harness.CreateConfirmedUserAsync(registered, IdentityFlowHarness.StrongPassword);
         string unknown = IdentityFlowHarness.UniqueEmail("unknown");
@@ -39,7 +39,7 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     [Test]
     public async Task PasswordResetLink_UsesTheConfiguredSiteUrlEvenWithAForgedHostHeader()
     {
-        IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
+        await using IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
         string email = IdentityFlowHarness.UniqueEmail("victim");
         await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
         string siteUrl = harness.Services.GetRequiredService<IOptions<SiteSettings>>().Value.BaseUrl.TrimEnd('/');
@@ -57,7 +57,7 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     [Test]
     public async Task ConfirmationLink_UsesTheConfiguredSiteUrlEvenWithAForgedHostHeader()
     {
-        IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
+        await using IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
         string email = IdentityFlowHarness.UniqueEmail("reader");
         string siteUrl = harness.Services.GetRequiredService<IOptions<SiteSettings>>().Value.BaseUrl.TrimEnd('/');
 
@@ -76,9 +76,44 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     }
 
     [Test]
+    public async Task ResentConfirmationLink_UsesTheConfiguredSiteUrlEvenWithAForgedHostHeader()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
+        string email = IdentityFlowHarness.UniqueEmail("reader");
+        await harness.InScopeAsync(sp => sp.GetRequiredService<UserManager<EssentialCSharpWebUser>>()
+            .CreateAsync(new EssentialCSharpWebUser { UserName = email, Email = email }));
+        string siteUrl = harness.Services.GetRequiredService<IOptions<SiteSettings>>().Value.BaseUrl.TrimEnd('/');
+
+        using HttpResponseMessage resent = await harness.NewBrowser().PostFormAsync("/Identity/Account/ResendEmailConfirmation", new() { ["Input.Email"] = email });
+        string link = harness.LinkFromEmail(email, "Confirm your email");
+
+        await Assert.That(link).StartsWith($"{siteUrl}/Identity/Account/ConfirmEmail?", StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task EmailChangeLink_UsesTheConfiguredSiteUrlEvenWithAForgedHostHeader()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner, hostHeader: "attacker.example");
+        string email = IdentityFlowHarness.UniqueEmail("member");
+        string newEmail = IdentityFlowHarness.UniqueEmail("new");
+        await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
+        string siteUrl = harness.Services.GetRequiredService<IOptions<SiteSettings>>().Value.BaseUrl.TrimEnd('/');
+        Browser member = harness.NewBrowser();
+        await member.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+
+        using HttpResponseMessage change = await member.PostFormAsync(
+            "/Identity/Account/Manage/Email?handler=ChangeEmail",
+            new() { ["Input.NewEmail"] = newEmail },
+            getUrl: "/Identity/Account/Manage/Email");
+        string link = harness.LinkFromEmail(newEmail, "Confirm your email change");
+
+        await Assert.That(link).StartsWith($"{siteUrl}/Identity/Account/ConfirmEmailChange?", StringComparison.Ordinal);
+    }
+
+    [Test]
     public async Task WrongPasswords_DoNotLockAnAccountThatHasNoPassword()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("github-only");
         string userId = await harness.CreateConfirmedUserAsync(email, password: null);
         await harness.InScopeAsync(async sp =>
@@ -109,7 +144,7 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     [Test]
     public async Task WrongPasswords_StillLockAnAccountThatHasAPassword()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("member");
         await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
 
@@ -125,7 +160,7 @@ public class AccountRecoveryHardeningTests : IntegrationTestBase
     [Test]
     public async Task PasswordReset_ClearsALockoutCausedByOtherPeoplesGuesses()
     {
-        IdentityFlowHarness harness = new(Factory.Inner);
+        await using IdentityFlowHarness harness = new(Factory.Inner);
         string email = IdentityFlowHarness.UniqueEmail("member");
         await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
         for (int attempt = 0; attempt < 3; attempt++)

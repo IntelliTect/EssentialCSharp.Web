@@ -2,7 +2,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using EssentialCSharp.Web.Areas.Identity.Data;
-using EssentialCSharp.Web.Extensions;
+using EssentialCSharp.Web.Areas.Identity.Services;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -16,13 +16,11 @@ namespace EssentialCSharp.Web.Areas.Identity.Pages.Account.Manage;
 public partial class EmailModel(
     UserManager<EssentialCSharpWebUser> userManager,
     SignInManager<EssentialCSharpWebUser> signInManager,
-    IEmailSender emailSender,
-    ILogger<EmailModel> logger,
-    IOptions<SiteSettings> siteSettings) : PageModel
+    IdentityEmailService identityEmailService,
+    ILogger<EmailModel> logger) : PageModel
 {
     private readonly UserManager<EssentialCSharpWebUser> _UserManager = userManager;
     private readonly SignInManager<EssentialCSharpWebUser> _SignInManager = signInManager;
-    private readonly IEmailSender _EmailSender = emailSender;
 
     public string? Email { get; set; }
 
@@ -89,29 +87,13 @@ public partial class EmailModel(
         string? email = await _UserManager.GetEmailAsync(user);
         if (Input.NewEmail != email)
         {
-            string userId = await _UserManager.GetUserIdAsync(user);
             if (Input.NewEmail is null)
             {
                 StatusMessage = "Please enter in a new email.";
                 return RedirectToPage();
             }
-            string code = await _UserManager.GenerateChangeEmailTokenAsync(user, Input.NewEmail);
-            code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-            string? callbackUrl = Url.EmailPageLink(
-                siteSettings.Value,
-                "/Account/ConfirmEmailChange",
-                values: new { area = "Identity", userId = userId, email = Input.NewEmail, code = code });
-            if (callbackUrl is null)
-            {
-                StatusMessage = "Error: callback url unexpectedly null.";
-                return RedirectToPage();
-            }
-            if (!await TrySendConfirmationAsync(
-                Input.NewEmail,
-                "Confirm your email change",
-                $"Someone asked to change the email address of an Essential C# account to this address. If that was you, "
-                + $"<a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>click here</a> while logged in to that account to confirm the change. "
-                + "If it wasn't you, ignore this email: the address is not changed unless the link is opened by the account's owner."))
+            string newEmail = Input.NewEmail;
+            if (!await TrySendAsync(() => identityEmailService.SendEmailChangeConfirmationAsync(user, newEmail)))
             {
                 return RedirectToPage();
             }
@@ -138,27 +120,12 @@ public partial class EmailModel(
             return Page();
         }
 
-        string userId = await _UserManager.GetUserIdAsync(user);
         string? email = await _UserManager.GetEmailAsync(user);
-        string code = await _UserManager.GenerateEmailConfirmationTokenAsync(user);
-        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-        string? callbackUrl = Url.EmailPageLink(
-            siteSettings.Value,
-            "/Account/ConfirmEmail",
-            values: new { area = "Identity", userId = userId, code = code });
-        if (callbackUrl is null)
-        {
-            StatusMessage = "Error: callback url unexpectedly null.";
-            return RedirectToPage();
-        }
         if (email is null)
         {
             return NotFound($"Unable to load user email with ID '{_UserManager.GetUserId(User)}'.");
         }
-        if (!await TrySendConfirmationAsync(
-            email,
-            "Confirm your email",
-            $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>clicking here</a>."))
+        if (!await TrySendAsync(() => identityEmailService.SendEmailConfirmationAsync(user, email)))
         {
             return RedirectToPage();
         }
@@ -167,12 +134,12 @@ public partial class EmailModel(
         return RedirectToPage();
     }
 
-    /// <summary>Sends the confirmation link. On failure sets a friendly <see cref="StatusMessage"/> and returns false.</summary>
-    private async Task<bool> TrySendConfirmationAsync(string toEmail, string subject, string htmlMessage)
+    /// <summary>Sends an email. On failure sets a friendly <see cref="StatusMessage"/> and returns false.</summary>
+    private async Task<bool> TrySendAsync(Func<Task> send)
     {
         try
         {
-            await _EmailSender.SendEmailAsync(toEmail, subject, htmlMessage);
+            await send();
             return true;
         }
         catch (EmailSendException)
