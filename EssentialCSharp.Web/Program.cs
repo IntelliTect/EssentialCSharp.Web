@@ -118,16 +118,16 @@ public partial class Program
             .AddUserSecrets<Program>()
             .AddEnvironmentVariables();
 
-        // Re-check the security stamp often, so sessions end within a minute of a password reset or of the
-        // first email confirmation removing someone else's access (the default re-check interval is 30 minutes).
+        // Refresh the cookie's claims from the database every minute (the default is 30). Whether the session is
+        // still valid is checked on every request by SessionStampValidation below.
         builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
 
         builder.Services.ConfigureApplicationCookie(options =>
         {
             options.Cookie.HttpOnly = true;
             options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
-            // Re-check the security stamp before any state-changing request, so a session ended by a password reset
-            // can't renew itself. See SessionStampValidation.
+            // Check the security stamp on every authenticated request, so a session ended by a password reset (or
+            // the first email confirmation) can't do anything more. See SessionStampValidation.
             options.Events.OnValidatePrincipal = SessionStampValidation.ValidatePrincipalAsync;
             options.SlidingExpiration = true;
             // API endpoints must return 401/403 instead of redirecting to the login page.

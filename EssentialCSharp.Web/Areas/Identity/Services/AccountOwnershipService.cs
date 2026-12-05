@@ -186,6 +186,10 @@ public sealed class AccountOwnershipService(
         ThrowIfFailed(await userManager.SetLockoutEndDateAsync(user, null), "clear the lockout");
         ThrowIfFailed(await userManager.ResetAccessFailedCountAsync(user), "reset the failed sign-in count");
         ThrowIfFailed(await userManager.UpdateSecurityStampAsync(user), "rotate the security stamp");
+
+        // Again after the stamp change: a request that passed its session check just before the rotation could have
+        // created a token after the first revocation.
+        await mcpApiTokenService.RevokeAllTokensAsync(user.Id, cancellationToken);
     }
 
     private async Task<PendingExternalLogin?> GetPendingExternalLoginAsync(EssentialCSharpWebUser user)

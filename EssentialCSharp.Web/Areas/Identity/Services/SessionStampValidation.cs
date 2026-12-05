@@ -5,15 +5,17 @@ using Microsoft.AspNetCore.Identity;
 namespace EssentialCSharp.Web.Areas.Identity.Services;
 
 /// <summary>
-/// Validates the sign-in cookie's security stamp on every request that can change something, and on the usual
-/// <see cref="SecurityStampValidatorOptions.ValidationInterval"/> otherwise.
+/// Checks the sign-in cookie's security stamp on every authenticated request, then runs the standard validator
+/// (which refreshes the cookie's claims once per <see cref="SecurityStampValidatorOptions.ValidationInterval"/>).
 /// </summary>
 /// <remarks>
 /// A password reset rotates the stamp, but the standard validator re-checks a cookie only once per interval. Inside
-/// that window a session the owner had just ended could post a form whose page re-issues the cookie with the
-/// <em>current</em> stamp (profile, password and login changes all do), and so keep the session for good. Checking
-/// before any state-changing request runs closes that, while a person changing their own password or logins in this
-/// request still gets their cookie re-issued. Reads stay on the interval, so ordinary page views cost no extra query.
+/// that window a session the owner had just ended could still act: post a form whose page re-issues the cookie with
+/// the current stamp, or open a GET handler that writes (linking an external login, generating an authenticator
+/// key). Checking the stamp before any page code runs ends the session immediately, whatever the method; a person
+/// changing their own credentials in this request passes the check and still gets their cookie re-issued.
+/// The cost is one user lookup per authenticated request. Unlike a zero interval, the cookie isn't rewritten on every
+/// response.
 /// </remarks>
 public static class SessionStampValidation
 {
@@ -21,7 +23,7 @@ public static class SessionStampValidation
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context.Principal is not null && !IsSafeMethod(context.HttpContext.Request.Method))
+        if (context.Principal is not null)
         {
             SignInManager<EssentialCSharpWebUser> signInManager =
                 context.HttpContext.RequestServices.GetRequiredService<SignInManager<EssentialCSharpWebUser>>();
@@ -36,7 +38,4 @@ public static class SessionStampValidation
 
         await SecurityStampValidator.ValidatePrincipalAsync(context);
     }
-
-    private static bool IsSafeMethod(string method) =>
-        HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method);
 }

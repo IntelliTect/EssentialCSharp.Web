@@ -108,7 +108,10 @@ internal sealed class IdentityFlowHarness : IAsyncDisposable
     /// Builds the cookie the external-login middleware sets after a successful GitHub/Microsoft sign-in, standing in
     /// for a real OAuth round trip.
     /// </summary>
-    public (string Name, string Value) CreateExternalLoginCookie(string provider, string providerKey)
+    /// <param name="linkingUserId">
+    /// When set, the cookie is the one left by "link an external login" from Manage for this signed-in user.
+    /// </param>
+    public (string Name, string Value) CreateExternalLoginCookie(string provider, string providerKey, string? linkingUserId = null)
     {
         using IServiceScope scope = Services.CreateScope();
         CookieAuthenticationOptions options = scope.ServiceProvider
@@ -123,6 +126,10 @@ internal sealed class IdentityFlowHarness : IAsyncDisposable
             ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5),
         };
         properties.Items["LoginProvider"] = provider;
+        if (linkingUserId is not null)
+        {
+            properties.Items["XsrfId"] = linkingUserId;
+        }
         AuthenticationTicket ticket = new(new ClaimsPrincipal(identity), properties, IdentityConstants.ExternalScheme);
         return (options.Cookie.Name!, options.TicketDataFormat.Protect(ticket));
     }

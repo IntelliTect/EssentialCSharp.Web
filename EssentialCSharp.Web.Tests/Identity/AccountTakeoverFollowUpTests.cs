@@ -79,11 +79,19 @@ public class AccountTakeoverFollowUpTests : IntegrationTestBase
         await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
         Browser squatter = harness.NewBrowser();
         await squatter.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+        // The squatter loads the profile form while the session is still good...
+        using HttpResponseMessage form = await squatter.GetAsync("/Identity/Account/Manage");
+        string antiforgeryToken = System.Text.RegularExpressions.Regex.Match(
+            await form.Content.ReadAsStringAsync(), "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
 
+        // ...and posts it after the owner resets the password.
         await harness.ResetPasswordThroughPagesAsync(harness.NewBrowser(), email, IdentityFlowHarness.OtherStrongPassword);
-        using HttpResponseMessage profileUpdate = await squatter.PostFormAsync(
-            "/Identity/Account/Manage",
-            new() { ["Input.Username"] = email, ["Input.FirstName"] = "Squatter" });
+        using HttpResponseMessage profileUpdate = await squatter.SendAsync(HttpMethod.Post, "/Identity/Account/Manage", new()
+        {
+            ["Input.Username"] = email,
+            ["Input.FirstName"] = "Squatter",
+            ["__RequestVerificationToken"] = antiforgeryToken,
+        });
         using HttpResponseMessage afterwards = await squatter.GetAsync("/Identity/Account/Manage");
 
         using (Assert.Multiple())
@@ -226,6 +234,105 @@ public class AccountTakeoverFollowUpTests : IntegrationTestBase
         {
             await Assert.That(forUnknown.Status).IsEqualTo(forKnown.Status);
             await Assert.That(forUnknown.InvalidToken).IsEqualTo(forKnown.InvalidToken);
+        }
+    }
+
+    [Test]
+    public async Task ASessionEndedByAPasswordReset_CannotLinkAnExternalLoginThroughTheGetCallback()
+    {
+        // The squatter starts "link an external login" before the reset and finishes it (a GET) right after.
+        await using IdentityFlowHarness harness = new(Factory.Inner, configureServices: services =>
+            services.PostConfigure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromHours(1)));
+        string email = IdentityFlowHarness.UniqueEmail("owner");
+        string userId = await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
+        Browser squatter = harness.NewBrowser();
+        await squatter.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+        squatter.SetCookie(harness.CreateExternalLoginCookie("GitHub", "squatter-gh-1", linkingUserId: userId));
+
+        await harness.ResetPasswordThroughPagesAsync(harness.NewBrowser(), email, IdentityFlowHarness.OtherStrongPassword);
+        using HttpResponseMessage callback = await squatter.GetAsync("/Identity/Account/Manage/ExternalLogins?handler=LinkLoginCallback");
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(callback.Headers.Location?.OriginalString).Contains("/Identity/Account/Login");
+            await Assert.That(await harness.GetLoginsAsync(email)).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task ASessionEndedByAPasswordReset_CannotEvenReadAccountPages()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner, configureServices: services =>
+            services.PostConfigure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromHours(1)));
+        string email = IdentityFlowHarness.UniqueEmail("owner");
+        await harness.CreateConfirmedUserAsync(email, IdentityFlowHarness.StrongPassword);
+        Browser squatter = harness.NewBrowser();
+        await squatter.LogInWithPasswordAsync(email, IdentityFlowHarness.StrongPassword);
+
+        await harness.ResetPasswordThroughPagesAsync(harness.NewBrowser(), email, IdentityFlowHarness.OtherStrongPassword);
+        using HttpResponseMessage authenticatorPage = await squatter.GetAsync("/Identity/Account/Manage/EnableAuthenticator");
+
+        await Assert.That(authenticatorPage.Headers.Location?.OriginalString).Contains("/Identity/Account/Login");
+    }
+
+    [Test]
+    public async Task Register_SetsTheSameCookiesForANewAndARegisteredEmail()
+    {
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string registered = IdentityFlowHarness.UniqueEmail("member");
+        await harness.CreateConfirmedUserAsync(registered, IdentityFlowHarness.StrongPassword);
+
+        async Task<string[]> CookieNamesSetByRegisterAsync(string email)
+        {
+            using HttpResponseMessage response = await harness.NewBrowser().PostFormAsync("/Identity/Account/Register", new()
+            {
+                ["Input.UserName"] = $"user-{Guid.NewGuid():N}",
+                ["Input.FirstName"] = "Test",
+                ["Input.LastName"] = "User",
+                ["Input.Email"] = email,
+                ["Input.Password"] = IdentityFlowHarness.OtherStrongPassword,
+                ["Input.ConfirmPassword"] = IdentityFlowHarness.OtherStrongPassword,
+            });
+            return response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies)
+                ? [.. cookies.Select(c => c.Split('=')[0]).Order(StringComparer.Ordinal)]
+                : [];
+        }
+
+        string[] forRegistered = await CookieNamesSetByRegisterAsync(registered);
+        string[] forNew = await CookieNamesSetByRegisterAsync(IdentityFlowHarness.UniqueEmail("newcomer"));
+
+        await Assert.That(forRegistered).IsEquivalentTo(forNew);
+    }
+
+    [Test]
+    public async Task Register_WithAnotherAccountsEmailAsTheUserName_RespondsTheSameAsWithAnUnknownOne()
+    {
+        // Accounts created through an external login use their email as the user name.
+        await using IdentityFlowHarness harness = new(Factory.Inner);
+        string registered = IdentityFlowHarness.UniqueEmail("member");
+        await harness.CreateConfirmedUserAsync(registered, IdentityFlowHarness.StrongPassword);
+
+        async Task<(HttpStatusCode Status, bool Taken)> RegisterWithUserNameAsync(string userName)
+        {
+            using HttpResponseMessage response = await harness.NewBrowser().PostFormAsync("/Identity/Account/Register", new()
+            {
+                ["Input.UserName"] = userName,
+                ["Input.FirstName"] = "Test",
+                ["Input.LastName"] = "User",
+                ["Input.Email"] = IdentityFlowHarness.UniqueEmail("prober"),
+                ["Input.Password"] = IdentityFlowHarness.OtherStrongPassword,
+                ["Input.ConfirmPassword"] = IdentityFlowHarness.OtherStrongPassword,
+            });
+            return (response.StatusCode, (await response.Content.ReadAsStringAsync()).Contains("is already taken", StringComparison.Ordinal));
+        }
+
+        (HttpStatusCode Status, bool Taken) forRegistered = await RegisterWithUserNameAsync(registered);
+        (HttpStatusCode Status, bool Taken) forUnknown = await RegisterWithUserNameAsync(IdentityFlowHarness.UniqueEmail("unknown"));
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(forRegistered).IsEqualTo(forUnknown);
+            await Assert.That(forRegistered.Taken).IsFalse();
         }
     }
 

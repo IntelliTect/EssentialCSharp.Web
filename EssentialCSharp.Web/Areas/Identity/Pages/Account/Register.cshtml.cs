@@ -101,6 +101,15 @@ public partial class RegisterModel(
             return Page();
         }
 
+        // Accounts created through an external login use their email as the user name, so allowing any email as a
+        // user name would let "user name already taken" reveal which addresses are registered.
+        if (Input.UserName?.Contains('@', StringComparison.Ordinal) == true
+            && !string.Equals(Input.UserName, Input.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            ModelState.AddModelError("Input.UserName", "The user name can't be an email address, other than your own.");
+            return Page();
+        }
+
         EssentialCSharpWebUser user = CreateUser();
         user.FirstName = Input.FirstName;
         user.LastName = Input.LastName;
@@ -152,9 +161,13 @@ public partial class RegisterModel(
             }
         }
         // Answer "email already registered" exactly like a new registration, so this form can't be used to find out
-        // which addresses have accounts. (The owner can sign in or reset their password.)
-        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail)))
+        // which addresses have accounts. (The owner can sign in or reset their password.) That includes the browser
+        // binding cookie a real registration sets, bound here to an ID that matches no account.
+        bool userNameIsTheEmail = string.Equals(Input.UserName, Input.Email, StringComparison.OrdinalIgnoreCase);
+        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail)
+            || (userNameIsTheEmail && e.Code == nameof(IdentityErrorDescriber.DuplicateUserName))))
         {
+            registrationBrowserBinding.Issue(HttpContext, Guid.NewGuid().ToString());
             return RedirectToPage("RegisterConfirmation", new { email = Input.Email, returnUrl = returnUrl });
         }
 
