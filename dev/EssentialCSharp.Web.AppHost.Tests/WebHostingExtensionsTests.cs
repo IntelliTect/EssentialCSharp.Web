@@ -162,7 +162,9 @@ public class WebHostingExtensionsTests
     [Arguments(new[] { "--AIOptions:UseLocalAI=false" }, false)]
     [Arguments(new[] { "--Parameters:UseLocalAI=false" }, false)]
     [Arguments(new[] { "--AIOptions:UseLocalAI=false", "--Parameters:UseLocalAI=true" }, false)]
-    [Arguments(new string[0], true)]
+    [Arguments(new[] { "--AIOptions:UseLocalAI=true" }, true)]
+    [Arguments(new[] { "--Parameters:UseLocalAI=true" }, true)]
+    [Arguments(new string[0], false)]
     public async Task WithEssentialCSharpLocalAI_StartupConfiguration_ControlsOllamaWithoutDashboardParameter(
         string[] args, bool expectOllama)
     {
