@@ -61,28 +61,21 @@ public class ReferralService(EssentialCSharpWebContext dbContext, UserManager<Es
     /// <returns>True if the referral was successfully tracked, otherwise false.</returns>
     public void TrackReferralAsync(string referralId, ClaimsPrincipal? user)
     {
-        // Check if the referrer ID exists in the claims principal
-        string? claimsReferrerId = user?.GetReferrerId();
-
-        // The database lookup below is case-insensitive in production (SQL Server collation), so compare the same
-        // way here: otherwise a referrer could count their own visits by changing the case of their ID.
-        if (claimsReferrerId is not null && string.Equals(claimsReferrerId, referralId, StringComparison.OrdinalIgnoreCase))
-        {
-            // If the referrer ID in the claims principal matches the referral ID, do not track the referral
-            return;
-        }
-
-        TrackReferral(dbContext, referralId);
-    }
-
-    private static void TrackReferral(EssentialCSharpWebContext dbContext, string referralId)
-    {
         var userClaim = dbContext.UserClaims.FirstOrDefault(claim => claim.ClaimType == ClaimsExtensions.ReferrerIdClaimType && claim.ClaimValue == referralId);
         if (userClaim is null)
         {
             return;
         }
 
-        dbContext.Users.Where(user => user.Id == userClaim.UserId).ExecuteUpdate(setters => setters.SetProperty(b => b.ReferralCount, b => b.ReferralCount + 1));
+        // A referrer visiting their own link doesn't count. Compare the account the link resolved to, not the ID
+        // text: the database matches IDs case-insensitively and ignores trailing spaces, so a reworded copy of the
+        // referrer's own ID still resolves to them.
+        if (user?.FindFirstValue(ClaimTypes.NameIdentifier) is { } visitorId
+            && string.Equals(visitorId, userClaim.UserId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        dbContext.Users.Where(u => u.Id == userClaim.UserId).ExecuteUpdate(setters => setters.SetProperty(b => b.ReferralCount, b => b.ReferralCount + 1));
     }
 }

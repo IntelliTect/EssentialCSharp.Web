@@ -148,7 +148,7 @@ public sealed class BookSearchTool
 
         if (headingMatches.Count == 0 && semanticMatches.Count == 0)
         {
-            return $"No book content found for '{concept}'. Try a different term or check the table of contents with GetChapterList.";
+            return "No book content found for that concept. Try a different term or check the table of contents with GetChapterList.";
         }
 
         return new LookupConceptTextResult(
@@ -280,7 +280,7 @@ public sealed class BookSearchTool
                 : "";
 
             return McpToolResultFactory.CreateHybridResult(
-                $"No book content or guidelines found for '{trimmedDiagnostic}'.{semanticNote} Try a broader description or use GetChapterList to explore the table of contents.",
+                $"No book content or guidelines found for that diagnostic.{semanticNote} Try a broader description or use GetChapterList to explore the table of contents.",
                 structuredResult);
         }
 
@@ -305,11 +305,15 @@ public sealed class BookSearchTool
         {
             return "Section key must not be empty. Use GetChapterSections to discover valid section slugs.";
         }
+        if (McpToolLimits.IsTooLong(sectionKey))
+        {
+            return McpToolLimits.TooLongMessage("Section key");
+        }
 
         SiteMapping? mapping = _SiteMappingService.SiteMappings.Find(sectionKey);
         if (mapping is null)
         {
-            return $"Section '{sectionKey}' not found. Use GetChapterSections to discover valid section slugs.";
+            return "Section not found. Use GetChapterSections to discover valid section slugs.";
         }
 
         if (_SearchService is null)

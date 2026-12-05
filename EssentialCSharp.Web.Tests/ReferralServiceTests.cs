@@ -38,14 +38,15 @@ public class ReferralServiceTests : IntegrationTestBase
     }
 
     [Test]
-    public async Task TrackReferralAsync_UserHasSameReferralId_DoesNotIncrementReferralCount()
+    public async Task TrackReferralAsync_ReferrerVisitingTheirOwnLink_DoesNotIncrementReferralCount()
     {
         string userId = CreateUserId();
         string referralId = await CreateUserWithReferralIdAsync(userId);
         ClaimsPrincipal user = new(new ClaimsIdentity(
         [
+            new Claim(ClaimTypes.NameIdentifier, userId),
             new Claim(ClaimsExtensions.ReferrerIdClaimType, referralId)
-        ]));
+        ], "test"));
 
         InServiceScope(services =>
             services.GetRequiredService<IReferralService>().TrackReferralAsync(referralId, user));
@@ -55,17 +56,16 @@ public class ReferralServiceTests : IntegrationTestBase
     }
 
     [Test]
-    public async Task TrackReferralAsync_UserVisitingTheirOwnIdInAnotherCase_DoesNotIncrementReferralCount()
+    public async Task TrackReferralAsync_ReferrerWhoseSessionHasNoReferralIdClaim_StillDoesNotCountTheirOwnVisit()
     {
-        // The production database matches referral IDs case-insensitively, so a differently cased own ID is still
-        // the referrer's own visit.
+        // The self-check is by account, so it doesn't depend on the session's referral-ID claim matching the link's
+        // text (which the database compares case-insensitively and ignoring trailing spaces).
         string userId = CreateUserId();
         string referralId = await CreateUserWithReferralIdAsync(userId);
-        string otherCase = new([.. referralId.Select(c => char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c))]);
         ClaimsPrincipal user = new(new ClaimsIdentity(
         [
-            new Claim(ClaimsExtensions.ReferrerIdClaimType, otherCase)
-        ]));
+            new Claim(ClaimTypes.NameIdentifier, userId)
+        ], "test"));
 
         InServiceScope(services =>
             services.GetRequiredService<IReferralService>().TrackReferralAsync(referralId, user));
