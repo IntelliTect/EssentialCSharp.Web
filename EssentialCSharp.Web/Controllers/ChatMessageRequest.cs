@@ -7,7 +7,8 @@ public class ChatMessageRequest
     [Required]
     [StringLength(500)]
     public string Message { get; set; } = string.Empty;
-    [StringLength(200)]
+    /// <summary>The continuation token returned with the previous response (not a raw backend response ID).</summary>
+    [StringLength(1000)]
     public string? PreviousResponseId { get; set; }
     public bool EnableContextualSearch { get; set; } = true;
     /// <summary>

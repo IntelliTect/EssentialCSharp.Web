@@ -88,6 +88,27 @@ public class ServiceCollectionExtensionsTests
         await Assert.That(capabilities.SupportsContextualSearch).IsEqualTo(chatService.SupportsContextualSearch);
     }
 
+    [Test]
+    public async Task AddConfiguredChatServices_BindsMaxOutputTokensFromConfiguration()
+    {
+        var services = CreateServices(new Dictionary<string, string?> { ["AIOptions:MaxOutputTokens"] = "1234" });
+
+        using var provider = services.BuildServiceProvider();
+
+        await Assert.That(provider.GetRequiredService<IOptions<AIOptions>>().Value.MaxOutputTokens).IsEqualTo(1234);
+    }
+
+    [Test]
+    public async Task AddConfiguredChatServices_RejectsANegativeMaxOutputTokens()
+    {
+        // A negative value would otherwise silently remove the output cap.
+        var services = CreateServices(new Dictionary<string, string?> { ["AIOptions:MaxOutputTokens"] = "-1" });
+
+        using var provider = services.BuildServiceProvider();
+
+        await Assert.That(() => provider.GetRequiredService<IOptions<AIOptions>>().Value).Throws<OptionsValidationException>();
+    }
+
     private static ServiceCollection CreateServices(Dictionary<string, string?> values)
     {
         var configuration = new ConfigurationBuilder()
