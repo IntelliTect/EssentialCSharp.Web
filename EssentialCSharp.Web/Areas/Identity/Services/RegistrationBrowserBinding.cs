@@ -9,6 +9,10 @@ namespace EssentialCSharp.Web.Areas.Identity.Services;
 /// keeps the password chosen at registration only when the link is opened in that same browser; anywhere else,
 /// the person clicking proved only that they own the mailbox, so they are asked to choose their own password.
 /// </summary>
+/// <remarks>
+/// The user binding comes from the protector's purpose: the cookie protects a constant marker under a sub-purpose of
+/// the account's ID, so it unprotects only when checked against that same account.
+/// </remarks>
 public sealed class RegistrationBrowserBinding(
     IDataProtectionProvider dataProtectionProvider,
     IOptions<DataProtectionTokenProviderOptions> tokenOptions)
@@ -16,19 +20,20 @@ public sealed class RegistrationBrowserBinding(
     internal const string CookieName = ".EssentialCSharp.RegistrationBinding";
     private const string CookiePath = "/Identity/Account";
     private const string Purpose = "EssentialCSharp.Web.RegistrationBrowserBinding.v1";
+    private const string Marker = "registered-in-this-browser";
 
     // Confirmation links are emailed with the default token provider, so the binding lasts as long as the link.
     private TimeSpan Lifetime => tokenOptions.Value.TokenLifespan;
 
-    private ITimeLimitedDataProtector Protector =>
-        dataProtectionProvider.CreateProtector(Purpose).ToTimeLimitedDataProtector();
+    private ITimeLimitedDataProtector ProtectorFor(string userId) =>
+        dataProtectionProvider.CreateProtector(Purpose, userId).ToTimeLimitedDataProtector();
 
     public void Issue(HttpContext httpContext, string userId)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentException.ThrowIfNullOrEmpty(userId);
 
-        string value = Protector.Protect(userId, Lifetime);
+        string value = ProtectorFor(userId).Protect(Marker, Lifetime);
         httpContext.Response.Cookies.Append(CookieName, value, CreateCookieOptions(httpContext, DateTimeOffset.UtcNow.Add(Lifetime)));
     }
 
@@ -36,18 +41,20 @@ public sealed class RegistrationBrowserBinding(
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
-        if (!httpContext.Request.Cookies.TryGetValue(CookieName, out string? value) || string.IsNullOrEmpty(value))
+        if (string.IsNullOrEmpty(userId)
+            || !httpContext.Request.Cookies.TryGetValue(CookieName, out string? value)
+            || string.IsNullOrEmpty(value))
         {
             return false;
         }
 
         try
         {
-            return string.Equals(Protector.Unprotect(value), userId, StringComparison.Ordinal);
+            return string.Equals(ProtectorFor(userId).Unprotect(value), Marker, StringComparison.Ordinal);
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
-            // Expired, tampered with or protected with a key that no longer exists.
+            // Issued for another account, expired, tampered with or protected with a key that no longer exists.
             return false;
         }
     }
