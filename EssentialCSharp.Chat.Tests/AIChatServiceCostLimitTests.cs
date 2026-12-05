@@ -12,13 +12,13 @@ using OpenAI.Responses;
 namespace EssentialCSharp.Chat.Tests;
 
 /// <summary>
-/// Regression tests: every chat request sent to the model provider caps its output and lets the provider truncate a
-/// long continued conversation, so one permitted request can't run up an unbounded token bill.
+/// Regression tests: every chat request sent to the model provider caps its output, and a reply that stops at that
+/// cap is delivered as a (shortened) reply rather than as a backend failure.
 /// </summary>
 public class AIChatServiceCostLimitTests
 {
     [Test]
-    public async Task GetChatCompletion_SendsTheConfiguredOutputCapAndAutoTruncation()
+    public async Task GetChatCompletion_SendsTheConfiguredOutputCap_AndDoesNotTrimLongConversations()
     {
         CapturingHandler handler = new();
         AIChatService service = CreateService(handler, new AIOptions { ChatDeploymentName = "test-deployment", MaxOutputTokens = 1234 });
@@ -26,11 +26,13 @@ public class AIChatServiceCostLimitTests
         await service.GetChatCompletion("hello", previousResponseId: "resp_previous");
 
         using JsonDocument body = JsonDocument.Parse(handler.LastRequestBody!);
+        bool truncationSent = body.RootElement.TryGetProperty("truncation", out JsonElement truncation);
         using (Assert.Multiple())
         {
             await Assert.That(body.RootElement.GetProperty("max_output_tokens").GetInt32()).IsEqualTo(1234);
-            await Assert.That(body.RootElement.GetProperty("truncation").GetString()).IsEqualTo("auto");
-            await Assert.That(body.RootElement.GetProperty("previous_response_id").GetString()).IsEqualTo("resp_previous");
+            // "auto" would silently drop the oldest turns and let a conversation grow forever at a full context
+            // window per turn; the provider default ends it with a context-limit error instead.
+            await Assert.That(truncationSent ? truncation.GetString() : "disabled").IsEqualTo("disabled");
         }
     }
 
@@ -45,6 +47,48 @@ public class AIChatServiceCostLimitTests
         using JsonDocument body = JsonDocument.Parse(handler.LastRequestBody!);
         await Assert.That(body.RootElement.GetProperty("max_output_tokens").GetInt32()).IsEqualTo(AIOptions.DefaultMaxOutputTokens);
     }
+
+    [Test]
+    public async Task GetChatCompletionStream_ThatStopsAtTheOutputCap_EndsNormallyWithANotice()
+    {
+        CapturingHandler handler = new() { StreamBody = IncompleteStream("max_output_tokens") };
+        AIChatService service = CreateService(handler, new AIOptions { ChatDeploymentName = "test-deployment", MaxOutputTokens = 50 });
+
+        List<(string Text, string? ResponseId)> updates = [];
+        await foreach ((string text, string? responseId) in service.GetChatCompletionStream("hello"))
+        {
+            updates.Add((text, responseId));
+        }
+
+        string reply = string.Concat(updates.Select(u => u.Text));
+        using (Assert.Multiple())
+        {
+            await Assert.That(reply).StartsWith("partial answer", StringComparison.Ordinal);
+            await Assert.That(reply).EndsWith(AIChatService.MaxOutputTokensNotice, StringComparison.Ordinal);
+            await Assert.That(updates.Select(u => u.ResponseId)).Contains("resp_stream");
+        }
+    }
+
+    [Test]
+    public async Task GetChatCompletionStream_IncompleteForAnotherReason_IsStillAFailure()
+    {
+        CapturingHandler handler = new() { StreamBody = IncompleteStream("some_other_reason") };
+        AIChatService service = CreateService(handler, new AIOptions { ChatDeploymentName = "test-deployment" });
+
+        await Assert.ThrowsAsync<ChatBackendUnavailableException>(async () =>
+        {
+            await foreach (var _ in service.GetChatCompletionStream("hello"))
+            {
+            }
+        });
+    }
+
+    private static string IncompleteStream(string reason) =>
+        Event("response.created", """{"type":"response.created","sequence_number":0,"response":{"id":"resp_stream","object":"response","created_at":0,"status":"in_progress","model":"test-deployment","output":[]}}""")
+        + Event("response.output_text.delta", """{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"partial answer","logprobs":[]}""")
+        + Event("response.incomplete", $$$"""{"type":"response.incomplete","sequence_number":2,"response":{"id":"resp_stream","object":"response","created_at":0,"status":"incomplete","incomplete_details":{"reason":"{{{reason}}}"},"model":"test-deployment","output":[]}}""");
+
+    private static string Event(string name, string data) => $"event: {name}\ndata: {data}\n\n";
 
     private static AIChatService CreateService(CapturingHandler handler, AIOptions aiOptions)
     {
@@ -67,17 +111,22 @@ public class AIChatServiceCostLimitTests
 
         public string? LastRequestBody { get; private set; }
 
+        /// <summary>When set, streaming requests get this server-sent-events body.</summary>
+        public string? StreamBody { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastRequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            return CreateResponse();
+            return StreamBody is null
+                ? CreateResponse(CompletedResponse, "application/json")
+                : CreateResponse(StreamBody, "text/event-stream");
         }
 
         // The response goes to the HttpClient pipeline, which disposes it.
-        private static HttpResponseMessage CreateResponse()
+        private static HttpResponseMessage CreateResponse(string content, string mediaType)
         {
             HttpResponseMessage response = new(HttpStatusCode.OK);
-            response.Content = new StringContent(CompletedResponse, Encoding.UTF8, "application/json");
+            response.Content = new StringContent(content, Encoding.UTF8, mediaType);
             return response;
         }
     }

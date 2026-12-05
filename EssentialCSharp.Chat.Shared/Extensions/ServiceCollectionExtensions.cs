@@ -75,7 +75,12 @@ public static class ServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddConfiguredChatServices(this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<AIOptions>(configuration.GetSection("AIOptions"));
+        // Missing settings fall back below; settings that are present but out of range (for example a negative
+        // MaxOutputTokens, which would silently remove the output cap) fail at startup.
+        services.AddOptions<AIOptions>()
+            .Bind(configuration.GetSection("AIOptions"))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         var aiOptions = configuration.GetSection("AIOptions").Get<AIOptions>() ?? new AIOptions();
         string? postgresConnectionString = configuration.GetConnectionString("PostgresVectorStore");

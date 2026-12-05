@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -35,12 +34,10 @@ internal sealed class ChatRateLimiterPolicy(IOptions<ChatThrottlingOptions> opti
 
     public RateLimitPartition<string> GetPartition(HttpContext httpContext)
     {
-        string partitionKey = httpContext.User.Identity?.IsAuthenticated == true
-            ? $"chat-user:{httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown-user"}"
-            : $"chat-ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-ip"}";
+        string partitionKey = RateLimitPartitionKeys.UserOrIp(httpContext, "chat");
 
         ChatThrottlingOptions throttling = options.Value;
-        return RateLimitPartition.Get(partitionKey, _ => new CombinedRateLimiter(
+        return RateLimitPartition.Get(partitionKey, _ => RateLimiter.CreateChained(
             new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
             {
                 PermitLimit = PerMinuteLimit,

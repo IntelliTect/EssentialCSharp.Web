@@ -199,7 +199,7 @@ public partial class Program
         builder.Services.AddScoped<McpApiTokenService>();
 
         builder.Services.AddMemoryCache();
-        builder.Services.AddSingleton(_ => new ResponseIdValidationService());
+        builder.Services.AddSingleton<ChatConversationTokenService>();
 
         builder.Services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, McpApiKeyAuthenticationHandler>(
@@ -257,13 +257,12 @@ public partial class Program
                     });
             });
 
-            // 15 per minute plus the configured ChatThrottling per-window cap, per user (or IP when anonymous).
+            // A per-minute limit chained with the configured ChatThrottling window cap, per user.
             // See Services/ChatRateLimiterPolicy.cs.
             options.AddPolicy<string, ChatRateLimiterPolicy>(ChatRateLimiterPolicy.PolicyName);
 
-            // Combined per-minute burst (10/min) + per-hour cap (150/hr) for book content pages.
-            // A scraper cycling through the full ~400-page book needs 2+ hours at minimum.
-            // See Services/ContentRateLimiterPolicy.cs for implementation.
+            // Per-minute burst limit chained with a per-hour cap for book content pages, so a scraper can't
+            // cycle through the whole book quickly. The limits are in Services/ContentRateLimiterPolicy.cs.
             options.AddPolicy<string>("content", new ContentRateLimiterPolicy());
             options.AddPolicy<string>(McpRateLimiterPolicy.PolicyName, new McpRateLimiterPolicy());
 

@@ -58,6 +58,7 @@ public class AIOptions
     /// Maximum tokens the model may generate for one chat response, including reasoning tokens.
     /// Bounds the cost of a single request. Set to 0 to leave the provider's default (no app-side cap).
     /// </summary>
+    [System.ComponentModel.DataAnnotations.Range(0, 1_000_000)]
     public int MaxOutputTokens { get; set; } = DefaultMaxOutputTokens;
 
     /// <summary>Default for <see cref="MaxOutputTokens"/>.</summary>
