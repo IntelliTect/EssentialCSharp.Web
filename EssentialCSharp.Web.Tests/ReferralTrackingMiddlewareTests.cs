@@ -39,7 +39,8 @@ public class ReferralTrackingMiddlewareTests : IntegrationTestBase
         (string userId, string referralId) = await CreateReferrerAsync();
         using HttpClient client = CreateClientWithoutAutoRedirect();
 
-        using HttpResponseMessage response = await client.PostAsync($"/hello-world?rid={referralId}", new FormUrlEncodedContent([]));
+        using FormUrlEncodedContent form = new([]);
+        using HttpResponseMessage response = await client.PostAsync($"/hello-world?rid={referralId}", form);
 
         await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(0);
     }
