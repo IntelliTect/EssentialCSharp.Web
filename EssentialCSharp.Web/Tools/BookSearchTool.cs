@@ -40,9 +40,9 @@ public sealed class BookSearchTool
         {
             return McpToolResultFactory.CreateError("Query must not be empty.");
         }
-        if (query.Length > 500)
+        if (query.Length > McpToolLimits.MaxTextInputLength)
         {
-            return McpToolResultFactory.CreateError("Query is too long (maximum 500 characters).");
+            return McpToolResultFactory.CreateError($"Query is too long (maximum {McpToolLimits.MaxTextInputLength} characters).");
         }
 
         if (_SearchService is null)
@@ -111,9 +111,9 @@ public sealed class BookSearchTool
         {
             return "Concept must not be empty.";
         }
-        if (concept.Length > 500)
+        if (concept.Length > McpToolLimits.MaxTextInputLength)
         {
-            return "Concept is too long (maximum 500 characters).";
+            return $"Concept is too long (maximum {McpToolLimits.MaxTextInputLength} characters).";
         }
 
         // Heading / key text search
@@ -167,9 +167,9 @@ public sealed class BookSearchTool
         {
             return "Topic must not be empty.";
         }
-        if (topic.Length > 500)
+        if (topic.Length > McpToolLimits.MaxTextInputLength)
         {
-            return "Topic is too long (maximum 500 characters).";
+            return $"Topic is too long (maximum {McpToolLimits.MaxTextInputLength} characters).";
         }
 
         // Heading search
@@ -230,9 +230,9 @@ public sealed class BookSearchTool
         }
 
         string trimmedDiagnostic = diagnostic.Trim();
-        if (trimmedDiagnostic.Length > 500)
+        if (trimmedDiagnostic.Length > McpToolLimits.MaxTextInputLength)
         {
-            return McpToolResultFactory.CreateError("Diagnostic is too long (maximum 500 characters).");
+            return McpToolResultFactory.CreateError($"Diagnostic is too long (maximum {McpToolLimits.MaxTextInputLength} characters).");
         }
 
         string searchTerm = MapDiagnosticToTopic(trimmedDiagnostic);

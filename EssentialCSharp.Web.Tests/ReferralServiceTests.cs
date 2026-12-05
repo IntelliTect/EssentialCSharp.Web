@@ -55,6 +55,25 @@ public class ReferralServiceTests : IntegrationTestBase
     }
 
     [Test]
+    public async Task TrackReferralAsync_UserVisitingTheirOwnIdInAnotherCase_DoesNotIncrementReferralCount()
+    {
+        // The production database matches referral IDs case-insensitively, so a differently cased own ID is still
+        // the referrer's own visit.
+        string userId = CreateUserId();
+        string referralId = await CreateUserWithReferralIdAsync(userId);
+        string otherCase = new([.. referralId.Select(c => char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c))]);
+        ClaimsPrincipal user = new(new ClaimsIdentity(
+        [
+            new Claim(ClaimsExtensions.ReferrerIdClaimType, otherCase)
+        ]));
+
+        InServiceScope(services =>
+            services.GetRequiredService<IReferralService>().TrackReferralAsync(referralId, user));
+
+        await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task TrackReferralAsync_UnknownReferralId_DoesNotThrowOrChangeUser()
     {
         string userId = CreateUserId();

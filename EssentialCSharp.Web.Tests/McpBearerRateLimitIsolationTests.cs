@@ -12,7 +12,7 @@ namespace EssentialCSharp.Web.Tests;
 /// </summary>
 public class McpBearerRateLimitIsolationTests : IntegrationTestBase
 {
-    private const int GlobalPermitLimit = 30;
+    private const int GlobalPermitLimit = Program.GlobalPermitsPerMinute;
 
     private static async Task SendBearerGetsAsync(HttpClient client, string path, string rawToken, int count)
     {
@@ -56,7 +56,31 @@ public class McpBearerRateLimitIsolationTests : IntegrationTestBase
         await SendBearerGetsAsync(client, "/mcp/anything", rawToken, 20);
         HttpStatusCode ownerContent = await SendWithCookieAsync(client, HttpMethod.Get, "/hello-world", ownerCookie);
 
-        await Assert.That(ownerContent).IsNotEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(ownerContent).IsEqualTo(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task TransportRequestsWithATrailingSlash_AreChargedToTheTokenOwnersMcpBucket()
+    {
+        (_, string rawToken) = await McpTestHelper.CreateUserAndTokenAsync(Factory, "trailing-slash", userPrefix: "mcp-trailing-slash");
+        HttpClient client = McpTestHelper.CreateClient(Factory);
+
+        List<HttpStatusCode> statuses = [];
+        for (int i = 0; i < McpRateLimiterPolicy.AuthenticatedTokenLimit + 15; i++)
+        {
+            using HttpRequestMessage request = McpTestHelper.CreateInitializeRequest("/mcp/");
+            McpTestHelper.AddBearerToken(request, rawToken);
+            using HttpResponseMessage response = await client.SendAsync(request);
+            statuses.Add(response.StatusCode);
+        }
+
+        using (Assert.Multiple())
+        {
+            // The per-user MCP bucket applies (and runs out), rather than the smaller anonymous per-IP budget that
+            // a path comparison let these requests fall into.
+            await Assert.That(statuses.Count(s => s == HttpStatusCode.OK)).IsGreaterThanOrEqualTo(McpRateLimiterPolicy.AuthenticatedTokenLimit);
+            await Assert.That(statuses).Contains(HttpStatusCode.TooManyRequests);
+        }
     }
 
     [Test]

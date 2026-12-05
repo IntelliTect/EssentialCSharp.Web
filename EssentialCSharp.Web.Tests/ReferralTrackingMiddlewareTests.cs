@@ -18,7 +18,9 @@ public class ReferralTrackingMiddlewareTests : IntegrationTestBase
     [Arguments("/alive")]
     [Arguments("/version")]
     [Arguments("/.well-known/anything")]
-    public async Task RateLimitExemptEndpoints_DoNotCountReferrals(string path)
+    [Arguments("/mcp")]
+    [Arguments("/api/ListingSourceCode/chapter/1")]
+    public async Task RequestsThatAreNotPageViews_DoNotCountReferrals(string path)
     {
         (string userId, string referralId) = await CreateReferrerAsync();
         using HttpClient client = CreateClientWithoutAutoRedirect();
@@ -29,6 +31,40 @@ public class ReferralTrackingMiddlewareTests : IntegrationTestBase
         }
 
         await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PostRequests_DoNotCountReferrals()
+    {
+        (string userId, string referralId) = await CreateReferrerAsync();
+        using HttpClient client = CreateClientWithoutAutoRedirect();
+
+        using HttpResponseMessage response = await client.PostAsync($"/hello-world?rid={referralId}", new FormUrlEncodedContent([]));
+
+        await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PageViewsRejectedByTheRateLimiter_DoNotCount()
+    {
+        (string userId, string referralId) = await CreateReferrerAsync();
+        using HttpClient client = CreateClientWithoutAutoRedirect();
+
+        int served = 0;
+        for (int i = 0; i < 15; i++)
+        {
+            using HttpResponseMessage response = await client.GetAsync($"/hello-world?rid={referralId}");
+            if (response.StatusCode != System.Net.HttpStatusCode.TooManyRequests)
+            {
+                served++;
+            }
+        }
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(served).IsLessThan(15);
+            await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(served);
+        }
     }
 
     [Test]

@@ -9,7 +9,7 @@ namespace EssentialCSharp.Web.Tools;
 [McpServerToolType]
 public sealed class BookGuidelinesTool
 {
-    internal const int MaxTopicLength = 500;
+    internal const int MaxTopicLength = McpToolLimits.MaxTextInputLength;
 
     private readonly IGuidelinesService _guidelinesService;
 
