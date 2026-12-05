@@ -7,26 +7,24 @@ namespace EssentialCSharp.Web.Services;
 /// Turns a chat backend response ID into an opaque continuation token bound to the user it was issued to, and back.
 /// </summary>
 /// <remarks>
-/// The browser only ever sees the token. A continuation is accepted only when the token unprotects, hasn't expired,
-/// and names the signed-in user, so one user can't continue another user's conversation. The check needs no
-/// server-side state: Data Protection keys are shared through the database, so it holds across restarts and
+/// The browser only ever sees the token. The user binding comes from the protector's purpose: each token is protected
+/// with a sub-purpose of the user's ID, so a token issued to one user doesn't unprotect for anyone else, and a
+/// continuation is accepted only when the token unprotects for the signed-in user and hasn't expired. The check needs
+/// no server-side state: Data Protection keys are shared through the database, so it holds across restarts and
 /// replicas, where the previous in-memory ownership cache let any ID through on a cache miss.
 /// </remarks>
 public sealed class ChatConversationTokenService(IDataProtectionProvider dataProtectionProvider)
 {
-    private const string Purpose = "EssentialCSharp.Web.Chat.ConversationToken.v1";
+    internal const string Purpose = "EssentialCSharp.Web.Chat.ConversationToken.v1";
 
     /// <summary>How long a conversation can be continued after its latest response.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(2);
-
-    private readonly ITimeLimitedDataProtector _Protector =
-        dataProtectionProvider.CreateProtector(Purpose).ToTimeLimitedDataProtector();
 
     public string Protect(string userId, string responseId)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentException.ThrowIfNullOrEmpty(responseId);
-        return _Protector.Protect($"{userId}\n{responseId}", Lifetime);
+        return ProtectorFor(userId).Protect(responseId, Lifetime);
     }
 
     /// <summary>
@@ -44,23 +42,24 @@ public sealed class ChatConversationTokenService(IDataProtectionProvider dataPro
         string payload;
         try
         {
-            payload = _Protector.Unprotect(token);
+            payload = ProtectorFor(userId).Unprotect(token);
         }
         catch (CryptographicException)
         {
-            // Tampered, expired, issued for another purpose, or not a token at all.
+            // Tampered, expired, issued to another user or for another purpose, or not a token at all.
             return false;
         }
 
-        int separator = payload.IndexOf('\n', StringComparison.Ordinal);
-        if (separator <= 0
-            || separator == payload.Length - 1
-            || !string.Equals(payload[..separator], userId, StringComparison.Ordinal))
+        if (payload.Length == 0)
         {
             return false;
         }
 
-        responseId = payload[(separator + 1)..];
+        responseId = payload;
         return true;
     }
+
+    // Creating a protector is cheap; the user's ID as a sub-purpose derives a key no other user's token was made with.
+    private ITimeLimitedDataProtector ProtectorFor(string userId) =>
+        dataProtectionProvider.CreateProtector(Purpose, userId).ToTimeLimitedDataProtector();
 }
