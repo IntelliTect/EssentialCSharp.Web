@@ -31,6 +31,9 @@ namespace EssentialCSharp.Web;
 
 public partial class Program
 {
+    /// <summary>The global limiter's per-minute permits for each signed-in user or anonymous IP.</summary>
+    internal const int GlobalPermitsPerMinute = 30;
+
     private static void Main(string[] args)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -128,7 +131,7 @@ public partial class Program
             options.Events.OnRedirectToLogin = context =>
             {
                 if (context.Request.Path.StartsWithSegments("/api")
-                    || context.Request.Path.StartsWithSegments("/mcp"))
+                    || McpRequest.IsMcpPath(context.Request))
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 else
                     context.Response.Redirect(context.RedirectUri);
@@ -137,7 +140,7 @@ public partial class Program
             options.Events.OnRedirectToAccessDenied = context =>
             {
                 if (context.Request.Path.StartsWithSegments("/api")
-                    || context.Request.Path.StartsWithSegments("/mcp"))
+                    || McpRequest.IsMcpPath(context.Request))
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 else
                     context.Response.Redirect(context.RedirectUri);
@@ -259,7 +262,7 @@ public partial class Program
                 if (httpContext.Request.Path.StartsWithSegments("/.well-known"))
                     return RateLimitPartition.GetNoLimiter("well-known");
 
-                if (IsMcpTransportRequest(httpContext.Request))
+                if (McpRequest.IsTransport(httpContext))
                     return RateLimitPartition.GetNoLimiter("mcp-transport");
 
                 var partitionKey = httpContext.User.Identity?.IsAuthenticated == true
@@ -270,7 +273,7 @@ public partial class Program
                     partitionKey: partitionKey,
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 30, // requests per window
+                        PermitLimit = GlobalPermitsPerMinute,
                         Window = TimeSpan.FromMinutes(1), // minute window
                         QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                         QueueLimit = 0 // No queuing - immediate rejection for better UX
@@ -406,7 +409,7 @@ public partial class Program
                     var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
                     LogUnhandledException(logger, exceptionFeature?.Error, context.Request.Path);
 
-                    if (context.Request.Path.StartsWithSegments("/mcp"))
+                    if (McpRequest.IsMcpPath(context.Request))
                     {
                         await McpJsonRpcResponseWriter.WriteErrorAsync(
                             context.Response,
@@ -495,17 +498,19 @@ public partial class Program
         app.UseRouting();
 
         app.UseWhen(
-            context => context.Request.Path.StartsWithSegments("/mcp"),
+            context => McpRequest.IsMcpPath(context.Request),
             branch => branch.UseCors("McpInspectorCors"));
 
         app.UseAuthentication();
 
-        // /mcp uses a named non-default scheme. Normalize the principal before
-        // rate limiting so valid MCP requests partition by MCP user while
-        // missing/invalid bearer requests fall back to the anonymous/IP bucket
-        // instead of inheriting the site's cookie principal.
+        // The MCP transport (POST /mcp) uses a named non-default scheme. Normalize the
+        // principal before rate limiting so valid MCP requests partition by MCP user while
+        // missing/invalid bearer requests fall back to the anonymous/IP bucket instead of
+        // inheriting the site's cookie principal. Only the transport endpoint is normalized:
+        // elsewhere (including other /mcp paths) a bearer token must not act as the user, or
+        // its holder could spend the owner's site-wide and content rate-limit budgets.
         app.UseWhen(
-            context => context.Request.Path.StartsWithSegments("/mcp"),
+            context => McpRequest.IsTransport(context),
             branch => branch.UseMiddleware<McpTokenNormalizationMiddleware>());
 
         app.UseRateLimiter();
@@ -526,6 +531,7 @@ public partial class Program
         });
 
         app.MapMcp("/mcp")
+            .WithMetadata(McpRequest.TransportMetadata)
             .RequireAuthorization("McpPolicy")
             .RequireRateLimiting(McpRateLimiterPolicy.PolicyName);
 
@@ -565,9 +571,6 @@ public partial class Program
 
         app.Run();
     }
-
-    private static bool IsMcpTransportRequest(HttpRequest request) =>
-        HttpMethods.IsPost(request.Method) && request.Path == "/mcp";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rate limit exceeded on {Path}. User: {User}, IP: {IpAddress}")]
     private static partial void LogRateLimitExceeded(ILogger<Program> logger, PathString path, string user, System.Net.IPAddress? ipAddress);

@@ -196,6 +196,58 @@ public class McpToolContractTests : IntegrationTestBase
         await Assert.That(payload).Contains("Chapter 999 not found. Use GetChapterList to see all available chapters.");
     }
 
+    [Test]
+    [Arguments("get_section_content", "sectionKey")]
+    [Arguments("get_direct_content_url", "sectionKey")]
+    [Arguments("get_navigation_context", "sectionKey")]
+    [Arguments("search_listings_by_code", "pattern")]
+    [Arguments("get_c_sharp_guidelines", "keyword")]
+    public async Task McpCall_WithAnOverLongTextArgument_IsRejectedWithoutEchoingIt(string tool, string argument)
+    {
+        (HttpClient client, string rawToken, string? sessionId) = await CreateAuthenticatedSessionAsync();
+        string longValue = "probe" + new string('x', 5000);
+
+        using HttpResponseMessage response = await SendRpcAsync(
+            client,
+            rawToken,
+            sessionId,
+            JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 8,
+                method = "tools/call",
+                @params = new { name = tool, arguments = new Dictionary<string, string> { [argument] = longValue } },
+            }));
+        string payload = await ReadMcpPayloadAsync(response);
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(payload).Contains("too long");
+            await Assert.That(payload).DoesNotContain("probexxxx");
+        }
+    }
+
+    [Test]
+    public async Task McpCall_ForAnUnknownSection_DoesNotEchoTheKey()
+    {
+        (HttpClient client, string rawToken, string? sessionId) = await CreateAuthenticatedSessionAsync();
+
+        using HttpResponseMessage response = await SendRpcAsync(
+            client,
+            rawToken,
+            sessionId,
+            """
+            {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_section_content","arguments":{"sectionKey":"no-such-section-probe"}}}
+            """);
+        string payload = await ReadMcpPayloadAsync(response);
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(payload).Contains("Section not found");
+            await Assert.That(payload).DoesNotContain("no-such-section-probe");
+        }
+    }
+
     private async Task<(HttpClient Client, string RawToken, string? SessionId)> CreateAuthenticatedSessionAsync()
     {
         (_, string rawToken) = await McpTestHelper.CreateUserAndTokenAsync(

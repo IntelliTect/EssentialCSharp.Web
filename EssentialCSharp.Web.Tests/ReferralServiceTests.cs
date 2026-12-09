@@ -38,20 +38,39 @@ public class ReferralServiceTests : IntegrationTestBase
     }
 
     [Test]
-    public async Task TrackReferralAsync_UserHasSameReferralId_DoesNotIncrementReferralCount()
+    public async Task TrackReferralAsync_ReferrerVisitingTheirOwnLink_DoesNotIncrementReferralCount()
     {
         string userId = CreateUserId();
         string referralId = await CreateUserWithReferralIdAsync(userId);
         ClaimsPrincipal user = new(new ClaimsIdentity(
         [
+            new Claim(ClaimTypes.NameIdentifier, userId),
             new Claim(ClaimsExtensions.ReferrerIdClaimType, referralId)
-        ]));
+        ], "test"));
 
         InServiceScope(services =>
             services.GetRequiredService<IReferralService>().TrackReferralAsync(referralId, user));
 
         int referralCount = await GetReferralCountAsync(userId);
         await Assert.That(referralCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task TrackReferralAsync_ReferrerWhoseSessionHasNoReferralIdClaim_StillDoesNotCountTheirOwnVisit()
+    {
+        // The self-check is by account, so it doesn't depend on the session's referral-ID claim matching the link's
+        // text (which the database compares case-insensitively and ignoring trailing spaces).
+        string userId = CreateUserId();
+        string referralId = await CreateUserWithReferralIdAsync(userId);
+        ClaimsPrincipal user = new(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, userId)
+        ], "test"));
+
+        InServiceScope(services =>
+            services.GetRequiredService<IReferralService>().TrackReferralAsync(referralId, user));
+
+        await Assert.That(await GetReferralCountAsync(userId)).IsEqualTo(0);
     }
 
     [Test]
