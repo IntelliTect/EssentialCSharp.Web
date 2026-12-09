@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using EssentialCSharp.Web.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -6,10 +7,16 @@ using Microsoft.EntityFrameworkCore;
 namespace EssentialCSharp.Web.Areas.Identity.Data;
 
 /// <summary>
-/// The Entity Framework user store, except that a save rejected by the unique <c>EmailIndex</c> (two requests
-/// that both passed Identity's "email already taken" check at the same moment) returns the usual
-/// <see cref="IdentityErrorDescriber.DuplicateEmail"/> error instead of throwing and failing the request with a 500.
+/// The Entity Framework user store, except that a save rejected by a unique index because another account already
+/// has the email (<c>EmailIndex</c>) or the user name (<c>UserNameIndex</c>) returns Identity's usual
+/// <see cref="IdentityErrorDescriber.DuplicateEmail"/> or <see cref="IdentityErrorDescriber.DuplicateUserName"/> error
+/// instead of throwing and failing the request with a 500. That happens when two requests both pass Identity's
+/// "already taken" check, which is a separate SELECT, at the same moment.
 /// </summary>
+/// <remarks>
+/// Derives from <see cref="UserOnlyStore{TUser, TContext}"/> because the app registers no roles. If roles are added
+/// (<c>AddRoles</c>), derive from <c>UserStore</c> instead, or the role APIs stop working.
+/// </remarks>
 public sealed class UniqueEmailUserStore(EssentialCSharpWebContext context, IdentityErrorDescriber? describer = null)
     : UserOnlyStore<EssentialCSharpWebUser, EssentialCSharpWebContext>(context, describer)
 {
@@ -19,14 +26,10 @@ public sealed class UniqueEmailUserStore(EssentialCSharpWebContext context, Iden
         {
             return await base.CreateAsync(user, cancellationToken);
         }
-        catch (DbUpdateException) when (user.NormalizedEmail is not null)
+        catch (DbUpdateException ex)
         {
             Context.Entry(user).State = EntityState.Detached;
-            if (!await IsEmailUsedByAnotherUserAsync(user, cancellationToken))
-            {
-                throw;
-            }
-            return IdentityResult.Failed(ErrorDescriber.DuplicateEmail(user.Email ?? string.Empty));
+            return await DescribeDuplicateOrRethrowAsync(ex, user.Id, user.Email, user.NormalizedEmail, user.UserName, user.NormalizedUserName, cancellationToken);
         }
     }
 
@@ -34,31 +37,71 @@ public sealed class UniqueEmailUserStore(EssentialCSharpWebContext context, Iden
     {
         try
         {
+            // The base already turns DbUpdateConcurrencyException into ConcurrencyFailure.
             return await base.UpdateAsync(user, cancellationToken);
         }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && user.NormalizedEmail is not null)
+        catch (DbUpdateException ex)
         {
-            string attemptedEmail = user.Email ?? string.Empty;
+            string? attemptedEmail = user.Email;
             string? attemptedNormalizedEmail = user.NormalizedEmail;
+            string? attemptedUserName = user.UserName;
+            string? attemptedNormalizedUserName = user.NormalizedUserName;
 
-            // Undo the rejected change so the tracked entity doesn't break later saves in this request.
-            Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<EssentialCSharpWebUser> entry = Context.Entry(user);
-            entry.CurrentValues.SetValues(entry.OriginalValues);
-            entry.State = EntityState.Unchanged;
-
-            if (!await IsEmailUsedByAnotherUserAsync(user.Id, attemptedNormalizedEmail, cancellationToken))
+            // Restore the stored values so the tracked entity doesn't break later saves in this request.
+            try
             {
-                throw;
+                await Context.Entry(user).ReloadAsync(cancellationToken);
             }
-            return IdentityResult.Failed(ErrorDescriber.DuplicateEmail(attemptedEmail));
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                ExceptionDispatchInfo.Capture(ex).Throw();
+            }
+
+            return await DescribeDuplicateOrRethrowAsync(
+                ex, user.Id, attemptedEmail, attemptedNormalizedEmail, attemptedUserName, attemptedNormalizedUserName, cancellationToken);
         }
     }
 
-    private Task<bool> IsEmailUsedByAnotherUserAsync(EssentialCSharpWebUser user, CancellationToken cancellationToken) =>
-        IsEmailUsedByAnotherUserAsync(user.Id, user.NormalizedEmail, cancellationToken);
+    /// <summary>
+    /// Returns DuplicateEmail or DuplicateUserName when another account holds the value the save tried to use;
+    /// otherwise rethrows <paramref name="saveException"/> unchanged (also if the check itself fails).
+    /// </summary>
+    private async Task<IdentityResult> DescribeDuplicateOrRethrowAsync(
+        DbUpdateException saveException,
+        string userId,
+        string? email,
+        string? normalizedEmail,
+        string? userName,
+        string? normalizedUserName,
+        CancellationToken cancellationToken)
+    {
+        bool emailTaken;
+        bool userNameTaken;
+        try
+        {
+            emailTaken = normalizedEmail is not null
+                && await Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail && u.Id != userId, cancellationToken);
+            userNameTaken = !emailTaken
+                && normalizedUserName is not null
+                && await Users.AnyAsync(u => u.NormalizedUserName == normalizedUserName && u.Id != userId, cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Keep the original error for diagnosis rather than whatever the follow-up query hit.
+            ExceptionDispatchInfo.Capture(saveException).Throw();
+            throw;
+        }
 
-    private Task<bool> IsEmailUsedByAnotherUserAsync(string userId, string? normalizedEmail, CancellationToken cancellationToken) =>
-        normalizedEmail is null
-            ? Task.FromResult(false)
-            : Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail && u.Id != userId, cancellationToken);
+        if (emailTaken)
+        {
+            return IdentityResult.Failed(ErrorDescriber.DuplicateEmail(email ?? string.Empty));
+        }
+        if (userNameTaken)
+        {
+            return IdentityResult.Failed(ErrorDescriber.DuplicateUserName(userName ?? string.Empty));
+        }
+
+        ExceptionDispatchInfo.Capture(saveException).Throw();
+        throw new InvalidOperationException("Unreachable.");
+    }
 }
