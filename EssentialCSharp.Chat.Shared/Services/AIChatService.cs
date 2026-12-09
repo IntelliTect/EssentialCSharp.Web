@@ -15,6 +15,10 @@ namespace EssentialCSharp.Chat.Common.Services;
 /// </summary>
 public partial class AIChatService : IChatCompletionService
 {
+    /// <summary>Appended to a streamed reply that stopped because it reached <see cref="AIOptions.MaxOutputTokens"/>.</summary>
+    public const string MaxOutputTokensNotice =
+        "\n\n*(This response was cut short because it reached the maximum length. Ask a follow-up question to continue.)*";
+
     private readonly AIOptions _Options;
 #pragma warning disable OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
     private readonly ResponsesClient _ResponseClient;
@@ -318,6 +322,14 @@ public partial class AIChatService : IChatCompletionService
                     throw new ChatContentFilteredException();
                 }
 
+                // Hitting the configured output cap (which includes reasoning tokens) is a normal end, not a
+                // backend failure: keep what was streamed and say it was cut short.
+                if (incompleteUpdate.Response.IncompleteStatusDetails?.Reason == ResponseIncompleteStatusReason.MaxOutputTokens)
+                {
+                    yield return (MaxOutputTokensNotice, null);
+                    yield break;
+                }
+
                 LogStreamingResponseTerminalUpdate(
                     _Logger,
                     "incomplete",
@@ -517,6 +529,14 @@ public partial class AIChatService : IChatCompletionService
                 options.Tools.Add(ResponseTool.CreateFunctionTool(tool.Name, functionDescription: tool.Description, strictModeEnabled: false, functionParameters: BinaryData.FromString(tool.JsonSchema.GetRawText())));
 #pragma warning restore OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
             }
+        }
+
+        // Bound what one request can generate. Truncation stays at the provider default (disabled), so a
+        // conversation that outgrows the context window ends with "start a new one" instead of being trimmed and
+        // continued forever at a full window of input per turn.
+        if (_Options.MaxOutputTokens > 0)
+        {
+            options.MaxOutputTokenCount = _Options.MaxOutputTokens;
         }
 
         // Add reasoning options if specified

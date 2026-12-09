@@ -200,6 +200,10 @@ public partial class Program
         builder.Services.AddMailjetEmailSender(authMessageSenderSection, builder.Environment);
         builder.Services.Configure<SiteSettings>(builder.Configuration.GetSection(SiteSettings.SectionName));
         builder.Services.Configure<ContentRateLimitOptions>(builder.Configuration.GetSection(ContentRateLimitOptions.SectionName));
+        builder.Services.AddOptions<ChatThrottlingOptions>()
+            .Bind(builder.Configuration.GetSection(ChatThrottlingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         // Add services to the container.
         builder.Services.AddRazorPages();
@@ -219,7 +223,7 @@ public partial class Program
         builder.Services.AddScoped<McpApiTokenService>();
 
         builder.Services.AddMemoryCache();
-        builder.Services.AddSingleton(_ => new ResponseIdValidationService());
+        builder.Services.AddSingleton<ChatConversationTokenService>();
 
         builder.Services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, McpApiKeyAuthenticationHandler>(
@@ -277,27 +281,12 @@ public partial class Program
                     });
             });
 
-            options.AddPolicy("ChatEndpoint", httpContext =>
-            {
-                // Partitioned per-user (when authenticated) or per-IP (anonymous)
-                var partitionKey = httpContext.User.Identity?.IsAuthenticated == true
-                    ? $"chat-user:{httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown-user"}"
-                    : $"chat-ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-ip"}";
+            // A per-minute limit chained with the configured ChatThrottling window cap, per user.
+            // See Services/ChatRateLimiterPolicy.cs.
+            options.AddPolicy<string, ChatRateLimiterPolicy>(ChatRateLimiterPolicy.PolicyName);
 
-                return RateLimitPartition.GetFixedWindowLimiter(
-                    partitionKey: partitionKey,
-                    factory: _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 15,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                        QueueLimit = 0
-                    });
-            });
-
-            // Combined per-minute burst (10/min) + per-hour cap (150/hr) for book content pages.
-            // A scraper cycling through the full ~400-page book needs 2+ hours at minimum.
-            // See Services/ContentRateLimiterPolicy.cs for implementation.
+            // Per-minute burst limit chained with a per-hour cap for book content pages, so a scraper can't
+            // cycle through the whole book quickly. The limits are in Services/ContentRateLimiterPolicy.cs.
             options.AddPolicy<string>("content", new ContentRateLimiterPolicy());
             options.AddPolicy<string>(McpRateLimiterPolicy.PolicyName, new McpRateLimiterPolicy());
 
