@@ -22,7 +22,7 @@ jobs:
         with:
           token: ${{ secrets.BOT_PAT }}
 
-      - uses: github/gh-aw/actions/setup-cli@8320375318b28229673a6b518c5208d774f7f30c # v1.4.8
+      - uses: github/gh-aw/actions/setup-cli@df88f7fa1f098ce06a5dc0bb07916f747028abfd # v1.5.1
         with:
           version: latest
 
