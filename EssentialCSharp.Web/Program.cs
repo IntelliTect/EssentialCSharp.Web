@@ -6,6 +6,7 @@ using EssentialCSharp.Chat.Common.Extensions;
 using EssentialCSharp.Web.Areas.Identity.Data;
 using EssentialCSharp.Web.Areas.Identity.Services.PasswordValidators;
 using EssentialCSharp.Web.Auth;
+using EssentialCSharp.Web.Controllers;
 using EssentialCSharp.Web.Data;
 using EssentialCSharp.Web.Extensions;
 using EssentialCSharp.Web.Helpers;
@@ -210,6 +211,16 @@ public partial class Program
         builder.Services.AddSingleton<IRouteConfigurationService, RouteConfigurationService>();
         builder.Services.AddSingleton<IListingSourceCodeService, ListingSourceCodeService>();
         builder.Services.AddSingleton<IBookToolQueryService, BookToolQueryService>();
+        // One instance serves both the query interface and the startup hook that builds the cache.
+        builder.Services.AddSingleton<WordCountService>();
+        builder.Services.AddSingleton<IWordCountService>(sp => sp.GetRequiredService<WordCountService>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<WordCountService>());
+        builder.Services.AddOptions<ReadingOptions>()
+            .BindConfiguration(ReadingOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<ReadingOptions>, ReadingOptionsValidator>();
+        builder.Services.AddScoped<IReadingProfileService, ReadingProfileService>();
         builder.Services.AddScoped<IReferralService, ReferralService>();
 
         // Add AI Chat services using configuration-driven backend selection.
@@ -262,6 +273,10 @@ public partial class Program
                 if (IsMcpTransportRequest(httpContext.Request))
                     return RateLimitPartition.GetNoLimiter("mcp-transport");
 
+                // Reading API endpoints are limited by their own named policies.
+                if (httpContext.Request.Path.StartsWithSegments("/api/reading"))
+                    return RateLimitPartition.GetNoLimiter("reading-api");
+
                 var partitionKey = httpContext.User.Identity?.IsAuthenticated == true
                     ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown-user"
                     : httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-ip";
@@ -294,6 +309,11 @@ public partial class Program
                         QueueLimit = 0
                     });
             });
+
+            // Reading tracker: per-user limit for the authenticated reading endpoints.
+            AddPerUserPerMinutePolicy(options, ReadingController.WriteRateLimitPolicy, "reading-user", permitLimit: 20);
+            // Reset has its own per-user bucket so session flushes from open reading tabs cannot make it return 429.
+            AddPerUserPerMinutePolicy(options, ReadingController.ResetRateLimitPolicy, "reading-reset", permitLimit: 5);
 
             // Combined per-minute burst (10/min) + per-hour cap (150/hr) for book content pages.
             // A scraper cycling through the full ~400-page book needs 2+ hours at minimum.
@@ -589,6 +609,20 @@ public partial class Program
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Application Insights connection string has a non-HTTPS or unparseable IngestionEndpoint value ({Endpoint}); omitting from CSP connect-src.")]
     private static partial void LogInvalidApplicationInsightsIngestionEndpoint(ILogger logger, string? endpoint);
+
+    /// <summary>
+    /// Adds a fixed-window policy with its own bucket per signed-in user (per IP if there is no user id), without queuing.
+    /// </summary>
+    private static void AddPerUserPerMinutePolicy(RateLimiterOptions options, string policyName, string partitionPrefix, int permitLimit) =>
+        options.AddPolicy(policyName, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: $"{partitionPrefix}:{httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
 
     internal static string BuildContentSecurityPolicy(IConfiguration configuration, ILogger? logger = null)
     {

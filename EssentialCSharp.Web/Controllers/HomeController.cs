@@ -27,9 +27,9 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         {
             return RedirectToAction(nameof(Home));
         }
-        else if (siteMapping is not null)
+        // A mapping whose page path leaves the content root is treated as not found.
+        else if (siteMapping?.GetContentFilePath(hostingEnvironment.ContentRootPath) is { } filePath)
         {
-            string filePath = Path.Join(hostingEnvironment.ContentRootPath, Path.Join(siteMapping.PagePath));
             HtmlDocument doc = new();
             doc.Load(filePath);
             // Generated chapter pages embed <style> blocks; allow them under the CSP via the request nonce.
@@ -60,6 +60,8 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
             string headHtml = doc.DocumentNode.Element("html")?.Element("head")?.InnerHtml ?? string.Empty;
             string html = doc.DocumentNode.Element("html")?.Element("body")?.InnerHtml ?? string.Empty;
 
+            // Null when the mapping has no usable key: the layout and reading context then skip the page.
+            string? pageKey = siteMapping.GetPageKey();
             ViewBag.PageTitle = siteMapping.IndentLevel is 0 ? siteMapping.ChapterTitle + " " + siteMapping.RawHeading : siteMapping.RawHeading;
             ViewData["Description"] = chapterDescriptionService.GetDescription(siteMapping);
             ViewData["CanonicalUrl"] = $"{siteSettings.Value.BaseUrl.TrimEnd('/')}{Request.PathBase}{canonicalPath}";

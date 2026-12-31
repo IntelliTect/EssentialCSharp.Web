@@ -56,6 +56,10 @@ jobs:
         working-directory: EssentialCSharp.Web
         run: npm run build
 
+      - name: Test frontend
+        working-directory: EssentialCSharp.Web
+        run: npm test
+
       # The .NET jobs build with SkipFrontendBuild; the browser journey tests need the compiled frontend.
       - name: Upload frontend build
         if: matrix.runner == 'ubuntu-latest'
