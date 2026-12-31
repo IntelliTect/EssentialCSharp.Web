@@ -333,7 +333,7 @@ public class SitemapXmlHelpersTests : IntegrationTestBase
     }
 
     [Test]
-    public async Task GenerateSitemapXml_UnknownRoute_UsesDefaultSeoValues()
+    public async Task GenerateSitemapXml_ContentPage_UsesContentSeoValues()
     {
         // Arrange
         var siteMappings = new List<SiteMapping> { CreateSiteMapping(1, 1, true, "test-page-unknown-route") };
@@ -347,11 +347,12 @@ public class SitemapXmlHelpersTests : IntegrationTestBase
             baseUrl,
             out var nodes);
 
-        // Assert — content pages without specific config get default SEO values
-        var contentNode = nodes.FirstOrDefault(n => n.Url.Contains("test-page-unknown-route", StringComparison.OrdinalIgnoreCase));
-        await Assert.That(contentNode).IsNotNull();
-        await Assert.That(contentNode!.Priority).IsEqualTo(0.5M);
-        await Assert.That(contentNode.ChangeFrequency).IsEqualTo(ChangeFrequency.Monthly);
+        // Assert — book content pages use the content values, not the static-route SEO table
+        var contentNode = await Assert.That(
+            nodes.FirstOrDefault(n => n.Url.Contains("test-page-unknown-route", StringComparison.OrdinalIgnoreCase)))
+            .IsNotNull();
+        await Assert.That(contentNode.Priority).IsEqualTo(0.8M);
+        await Assert.That(contentNode.ChangeFrequency).IsEqualTo(ChangeFrequency.Daily);
     }
 
     private static SiteMapping CreateSiteMapping(
