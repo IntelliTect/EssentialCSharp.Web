@@ -26,6 +26,12 @@ jobs:
         with:
           version: latest
 
+      # gh aw update commits before opening the PR; a fresh runner has no git identity.
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Update workflow sources and compile
         env:
           GH_TOKEN: ${{ secrets.BOT_PAT }}

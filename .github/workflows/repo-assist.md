@@ -212,7 +212,7 @@ jobs:
     pre-steps:
       - name: Download outputs for PR capacity check
         if: github.event_name == 'schedule'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: "{agent,agent-output-fallback}"
           merge-multiple: true
@@ -415,7 +415,7 @@ The schema stores only:
 - `cursors`: the last issue reached by Tasks 1 and 2, or `null` when a fresh search is required
 - `issues`: the latest still-actionable Repo Assist interaction or investigation state for an issue. Each entry is exactly `{number, state, updated_at, note}`, and `state` must be one of `commented`, `awaiting_clarification`, `resolution_recommended`, `deferred`, or `awaiting_approval`. Any other value (for example `closed`, `resolved`, or `investigating`) fails validation and discards the whole run's memory update; if an issue is resolved or closed, delete its entry instead
 - `fixes`: one record per attempted issue fix, including its PR or branch when known
-- `checks`: only the latest result for each engineering, documentation, QA, testing, release, or maintenance area
+- `checks`: only the latest result for each engineering, documentation, QA, testing, release, or maintenance area. Each entry is exactly `{area, checked_at, result, follow_up}`, and `area` must be one of `dependencies`, `ci`, `tooling`, `build`, `code`, `docs`, `qa`, `hygiene`, `performance`, `tests`, `release`, or `repo_assist_prs` (for example, use `tests` rather than `testing` and `hygiene` rather than `maintenance`). Any other value fails validation and discards the whole run's memory update
 - `completed_actions`: Monthly Activity actions checked off by a maintainer, so they are not proposed again
 - `priorities`: a short queue of concrete follow-up work
 
