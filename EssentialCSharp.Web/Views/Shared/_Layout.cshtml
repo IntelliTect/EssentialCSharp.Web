@@ -9,12 +9,14 @@
 @using Microsoft.AspNetCore.Antiforgery
 @using Microsoft.Extensions.Configuration
 @using Microsoft.Extensions.Options
+@using EssentialCSharp.Chat.Common.Services
 @inject ISiteMappingService _SiteMappings
 @inject SignInManager<EssentialCSharpWebUser> SignInManager
 @inject IAntiforgery Antiforgery
 @inject IConfiguration Configuration
 @inject IOptions<CaptchaOptions> _CaptchaOptions
 @inject IOptions<SiteSettings> SiteSettings
+@inject ChatBackendCapabilities _ChatCapabilities
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -95,6 +97,11 @@
         window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}
         gtag('consent', 'default', {
+            // Unset consent types are treated as granted, so deny the ad types explicitly —
+            // the site has no advertising. Clarity also reads ad_storage from Consent Mode.
+            ad_storage: 'denied',
+            ad_user_data: 'denied',
+            ad_personalization: 'denied',
             analytics_storage: 'denied',
             functionality_storage: 'granted',
             security_storage: 'granted',
@@ -229,6 +236,7 @@
         window.BUILD_LABEL = @Json.Serialize(buildLabel);
         window.ENABLE_CHAT_WIDGET = @Json.Serialize(!Context.Request.Path.StartsWithSegments("/Identity"));
         window.HCAPTCHA_SITE_KEY = @Json.Serialize(chatCaptchaSiteKey);
+        window.CHAT_SUPPORTS_CONTEXTUAL_SEARCH = @Json.Serialize(_ChatCapabilities.SupportsContextualSearch);
     </script>
     @await Component.InvokeAsync("ReadingContext")
     <script src="~/dist/assets/site-shell.js" type="module" asp-append-version="true"></script>

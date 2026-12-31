@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace EssentialCSharp.Web.Migrations
 {
     [DbContext(typeof(EssentialCSharpWebContext))]
-    [Migration("20261106060723_AddUserReadingProfile")]
+    [Migration("20261231212905_AddUserReadingProfile")]
     partial class AddUserReadingProfile
     {
         /// <inheritdoc />
@@ -20,7 +20,7 @@ namespace EssentialCSharp.Web.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -89,7 +89,9 @@ namespace EssentialCSharp.Web.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
-                        .HasDatabaseName("EmailIndex");
+                        .IsUnique()
+                        .HasDatabaseName("EmailIndex")
+                        .HasFilter("[NormalizedEmail] IS NOT NULL");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
