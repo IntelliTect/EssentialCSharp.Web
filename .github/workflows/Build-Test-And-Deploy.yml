@@ -23,9 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS runs in the non-blocking macos-build-and-test job below.
         runner:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
 
     steps:
@@ -43,7 +43,7 @@ jobs:
           fi
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: EssentialCSharp.Web/.nvmrc
           cache: npm
@@ -203,11 +203,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS runs in the non-blocking macos-build-and-test job below.
         include:
           - runner: ubuntu-latest
             collect_coverage: true
-          - runner: macos-latest
-            collect_coverage: false
           - runner: windows-latest
             collect_coverage: false
 
@@ -284,6 +283,57 @@ jobs:
         with:
           trx-file-path: '${{ runner.temp }}/*.trx'
           output-directory: '${{ runner.temp }}/vsplaylists'
+
+  # GitHub-hosted macOS runners are often unavailable ("not acquired ... capacity constraints").
+  # Keep macOS coverage, but in a job nothing depends on and no ruleset requires, so it can't block a PR.
+  macos-build-and-test:
+    name: Build and test (macos-latest, non-blocking)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: EssentialCSharp.Web/.nvmrc
+          cache: npm
+          cache-dependency-path: EssentialCSharp.Web/package-lock.json
+
+      - name: Install npm dependencies
+        working-directory: EssentialCSharp.Web
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: EssentialCSharp.Web
+        run: npm run build
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up NuGet cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.nuget/packages
+            ${{ github.workspace }}/**/obj/project.assets.json
+          key: ${{ runner.os }}-nuget-public-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-public-
+
+      - name: Restore .NET dependencies
+        run: dotnet restore /p:AccessToNugetFeed=false
+
+      - name: Build .NET
+        run: dotnet build --configuration Release --no-restore /p:AccessToNugetFeed=false /p:SkipFrontendBuild=true
+
+      - name: Run .NET tests
+        run: dotnet test --no-build --configuration Release
 
   container-validation:
     name: Build container image
