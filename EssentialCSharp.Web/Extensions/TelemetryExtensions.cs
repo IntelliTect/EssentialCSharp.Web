@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Claims;
 using Azure.Monitor.OpenTelemetry.Profiler;
 using EssentialCSharp.Web.Services;
@@ -30,13 +31,18 @@ internal static class TelemetryExtensions
 
         builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
         {
-            options.Filter = ctx =>
-                !ctx.Request.Path.StartsWithSegments("/health")
-                && !ctx.Request.Path.StartsWithSegments("/alive")
-                && !ctx.Request.Path.StartsWithSegments("/version");
+            // Filter runs before the response exists, so it cannot keep failed health probes.
+            // Probe paths are decided in EnrichWithHttpResponse instead.
+            options.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/version");
             // Response enrichment runs after authentication has populated HttpContext.User.
             options.EnrichWithHttpResponse = (activity, response) =>
             {
+                if (IsSuccessfulHealthProbe(response))
+                {
+                    DropActivity(activity);
+                    return;
+                }
+
                 var user = response.HttpContext.User;
                 if (user.Identity?.IsAuthenticated == true
                     && user.FindFirstValue(ClaimTypes.NameIdentifier) is string userId
@@ -87,5 +93,29 @@ internal static class TelemetryExtensions
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Container Apps probes hit /health and /alive every 10s per replica. Successful probes are noise;
+    /// failed ones (5xx, e.g. 503 Unhealthy) must reach Application Insights so the health alert can fire.
+    /// </summary>
+    internal static bool IsSuccessfulHealthProbe(HttpResponse response)
+    {
+        PathString path = response.HttpContext.Request.Path;
+        return (path.StartsWithSegments("/health") || path.StartsWithSegments("/alive"))
+            && response.StatusCode < StatusCodes.Status500InternalServerError;
+    }
+
+    /// <summary>
+    /// Does what the instrumentation's own Filter does, but at the end of the request.
+    /// EnrichWithHttpResponse runs before Activity.Stop, and the OpenTelemetry SDK skips every
+    /// processor for an activity whose IsAllDataRequested is false when it stops. That covers the
+    /// Azure Monitor trace exporter and also its standard-metrics and Live Metrics processors,
+    /// which ignore the Recorded flag, so clearing Recorded in a processor's OnEnd would not be enough.
+    /// </summary>
+    private static void DropActivity(Activity activity)
+    {
+        activity.IsAllDataRequested = false;
+        activity.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
     }
 }
