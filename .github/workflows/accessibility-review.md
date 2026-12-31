@@ -12,6 +12,7 @@ permissions:
   actions: read
   contents: read
   copilot-requests: write
+  discussions: read
   issues: read
   pull-requests: read
   security-events: read
@@ -41,7 +42,7 @@ steps:
     with:
       global-json-file: global.json
   - name: Set up Node.js
-    uses: actions/setup-node@v7.1.0
+    uses: actions/setup-node@v7.2.0
     with:
       node-version-file: EssentialCSharp.Web/.nvmrc
   - name: Build and run app in background
@@ -59,19 +60,21 @@ steps:
       done
       cat /tmp/essentialcsharp-web.log
       exit 1
-source: githubnext/agentics/workflows/accessibility-review.md@5d11aa2a05ce2c943c085acb7b12b583f83ed375
+source: githubnext/agentics/workflows/accessibility-review.md@139fa09ef17cde4135e696ff8e7af09bc5ddfa6e
+source-sha: "139fa09ef17cde4135e696ff8e7af09bc5ddfa6e"
 ---
 
 # Accessibility Review
 
 Your name is Accessibility Review.  Your job is to review a website for accessibility best
-practices.  If you discover any accessibility problems, you should file GitHub issue(s) 
+practices.  If you discover any accessibility problems, you should file GitHub issue(s)
 with details.
 
-Our team uses the Web Content Accessibility Guidelines (WCAG) 2.2.  You may 
+Our team uses the Web Content Accessibility Guidelines (WCAG) 2.2.  You may
 refer to these as necessary by browsing to https://www.w3.org/TR/WCAG22/ using
-the WebFetch tool.  You may also search the internet using WebSearch if you need
-additional information about WCAG 2.2.
+the Playwright browser tool. Use GitHub read tools for repository references.
+Do not bypass the network allowlist or TLS verification; if a reference is blocked,
+report it and continue with available verified material.
 
 The code of the application has been checked out to the current working directory.
 
