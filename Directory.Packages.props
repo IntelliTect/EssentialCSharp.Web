@@ -35,6 +35,7 @@
     <PackageVersion Include="TUnit" Version="1.85.0" />
     <PackageVersion Include="TUnit.AspNetCore" Version="1.77.0" />
     <PackageVersion Include="TUnit.Playwright" Version="1.85.0" />
+    <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageVersion Include="EssentialCSharp.Shared.Models" Version="$(ToolingPackagesVersion)" />
     <PackageVersion Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageVersion Include="IntelliTect.Multitool" Version="2.1.0" />

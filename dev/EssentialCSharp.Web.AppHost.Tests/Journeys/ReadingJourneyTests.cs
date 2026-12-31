@@ -9,8 +9,30 @@ namespace EssentialCSharp.Web.AppHost.Tests.Journeys;
 [RequiresLinuxContainers]
 [CaptureOnFailure]
 [ClassDataSource<JourneyFixture>(Shared = SharedType.PerTestSession)]
-public class ReadingJourneyTests(JourneyFixture fixture) : PageTest
+[InheritsTests]
+public class ReadingJourneyTests(JourneyFixture fixture) : ReadingJourneys(fixture);
+
+/// <summary>The reading journey against the production image behind the HTTPS ingress.</summary>
+[Category("Docker")]
+[Category("Journey")]
+[Category("ProductionImage")]
+[RequiresLinuxContainers]
+[RequiresProductionImage]
+[CaptureOnFailure]
+[ClassDataSource<ProductionImageFixture>(Shared = SharedType.PerTestSession)]
+[InheritsTests]
+public class ProductionImageReadingJourneyTests(ProductionImageFixture fixture) : ReadingJourneys(fixture);
+
+public abstract class ReadingJourneys(JourneyFixture fixture) : PageTest
 {
+    // The production-image ingress uses a throwaway self-signed certificate.
+    public override BrowserNewContextOptions ContextOptions(TestContext testContext)
+    {
+        BrowserNewContextOptions options = base.ContextOptions(testContext);
+        options.IgnoreHTTPSErrors = fixture.WebUrl.Scheme == Uri.UriSchemeHttps;
+        return options;
+    }
+
     [Test]
     public async Task Reader_CanFilterContentsTurnPagesAndFollowSectionDeepLinks()
     {

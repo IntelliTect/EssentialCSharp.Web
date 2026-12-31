@@ -1,0 +1,89 @@
+name: Production image tests
+
+# Builds the Web image from its Dockerfile and runs smoke checks and browser journeys against it, configured
+# like the Azure Container App (Staging, port 8080, forwarded headers behind a TLS ingress, migrations from
+# the image's EF bundle). Separate from Build-Test-And-Deploy so the image build's minutes never block a PR:
+# it runs only when files that shape the image or its startup change, and is not a required check.
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".dockerignore"
+      - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "Directory.Packages.props"
+      - "global.json"
+      - "nuget.config"
+      - "EssentialCSharp.Web/Dockerfile"
+      - "EssentialCSharp.Web/Program.cs"
+      - "EssentialCSharp.Web/appsettings*.json"
+      - "EssentialCSharp.Web/*.csproj"
+      - "EssentialCSharp.Web/Migrations/**"
+      - "EssentialCSharp.Web/Extensions/**"
+      - "EssentialCSharp.Chat.Shared/**"
+      - "EssentialCSharp.Web.Hosting/**"
+      - "dev/**"
+      - ".github/workflows/Production-Image-Tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-image-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  production-image-tests:
+    name: Production image tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up NuGet cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.nuget/packages
+            ${{ github.workspace }}/**/obj/project.assets.json
+          # No private-feed packages here; *-nuget-public- never matches the credentialed *-nuget-feed- caches.
+          key: ${{ runner.os }}-nuget-public-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-public-
+
+      # The frontend is built inside the image; the test project only needs Web's assemblies.
+      - name: Build tests
+        run: >-
+          dotnet build dev/EssentialCSharp.Web.AppHost.Tests/EssentialCSharp.Web.AppHost.Tests.csproj
+          --configuration Release -p:AccessToNugetFeed=false -p:SkipFrontendBuild=true
+
+      - name: Install Playwright Chromium
+        run: pwsh dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      # The AppHost builds the image itself (ACCESS_TO_NUGET_FEED=false, placeholder content: no secrets).
+      - name: Run production image tests
+        env:
+          ESSENTIALCSHARP_PRODUCTION_IMAGE_TESTS: "true"
+        run: >-
+          dotnet test --project dev/EssentialCSharp.Web.AppHost.Tests/EssentialCSharp.Web.AppHost.Tests.csproj
+          --configuration Release --no-build
+          -- --treenode-filter "/*/*/*/*[Category=ProductionImage]"
+          --report-trx --results-directory "${{ runner.temp }}/production-image-results"
+
+      - name: Upload test results and Playwright failure captures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-image-results-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/production-image-results
+            dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
