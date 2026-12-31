@@ -33,22 +33,22 @@ public static class SitemapXmlHelpers
             }
         };
 
-        // Add routes dynamically discovered from controllers
-        var allRoutes = routeConfigurationService.GetStaticRoutes();
+        // Add routes dynamically discovered from controllers (only indexable routes)
+        var allRoutes = routeConfigurationService.GetIndexableRoutes();
         var controllerRoutes = allRoutes
-            .Where(route => !route.Contains("error", StringComparison.OrdinalIgnoreCase))
-            .Where(route => !route.Contains("index", StringComparison.OrdinalIgnoreCase))
-            .Where(route => !route.Contains("identity", StringComparison.OrdinalIgnoreCase))
             .Where(route => !IsSitemapRoute(route))
             .Select(route => $"/{route}")
             .ToList();
 
         foreach (var route in controllerRoutes)
         {
+            var metadata = RouteConstants.SeoMetadata.RouteConfig.GetValueOrDefault(
+                route,
+                (Frequency: ChangeFrequency.Monthly, Priority: 0.5M));
             nodes.Add(new($"{baseUrl}{route}")
             {
-                ChangeFrequency = GetChangeFrequencyForRoute(route),
-                Priority = GetPriorityForRoute(route)
+                ChangeFrequency = metadata.Frequency,
+                Priority = metadata.Priority
             });
         }
 
@@ -72,25 +72,4 @@ public static class SitemapXmlHelpers
 
     private static bool IsSitemapRoute(string route) =>
         route.TrimStart('/').Equals("sitemap.xml", StringComparison.OrdinalIgnoreCase);
-
-    private static ChangeFrequency GetChangeFrequencyForRoute(string route)
-    {
-        if (RouteConstants.SeoMetadata.RouteConfig.TryGetValue(route, out var config))
-        {
-            return config.Frequency;
-        }
-
-        return ChangeFrequency.Monthly;
-    }
-
-    private static decimal GetPriorityForRoute(string route)
-    {
-        if (RouteConstants.SeoMetadata.RouteConfig.TryGetValue(route, out var config))
-        {
-            return config.Priority;
-        }
-
-        return 0.5M;
-    }
-
 }

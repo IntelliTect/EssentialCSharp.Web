@@ -13,14 +13,12 @@ using EssentialCSharp.Web.Middleware;
 using EssentialCSharp.Web.Services;
 using EssentialCSharp.Web.Services.Referrals;
 using EssentialCSharp.Web.Tools;
-using Mailjet.Client;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.RateLimiting;
-using Azure.Monitor.OpenTelemetry.AspNetCore;
-using Azure.Monitor.OpenTelemetry.Profiler;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -28,10 +26,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using OpenTelemetry;
-using OpenTelemetry.Instrumentation.AspNetCore;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
 
 namespace EssentialCSharp.Web;
 
@@ -45,87 +39,10 @@ public partial class Program
         builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
 
-        // OpenTelemetry — two mutually exclusive export paths:
-        //   Production:  Azure Monitor (Application Insights) via APPLICATIONINSIGHTS_CONNECTION_STRING
-        //   Local/Aspire: OTLP to Aspire Dashboard via OTEL_EXPORTER_OTLP_ENDPOINT
-        // Never both simultaneously — that would cause duplicate telemetry in App Insights.
-        string? appInsightsConnectionString = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
-        bool useAzureMonitor = !string.IsNullOrWhiteSpace(appInsightsConnectionString);
-        bool useOtlp = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
-        bool profilerSupportedPlatform = OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
-        bool profilerSkippedUnsupportedPlatform = false;
-
-        builder.Logging.AddOpenTelemetry(logging =>
-        {
-            logging.IncludeFormattedMessage = true;
-            logging.IncludeScopes = true;
-        });
-
-        // Health probe paths excluded from tracing unconditionally — applies to both
-        // manual instrumentation and Azure Monitor's auto-instrumentation.
-        builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
-        {
-            options.Filter = ctx =>
-                !ctx.Request.Path.StartsWithSegments("/health")
-                && !ctx.Request.Path.StartsWithSegments("/alive");
-            // EnrichWithHttpResponse fires after the authentication middleware has run,
-            // so HttpContext.User is populated and IsAuthenticated is reliable.
-            options.EnrichWithHttpResponse = (activity, response) =>
-            {
-                var user = response.HttpContext.User;
-                if (user?.Identity?.IsAuthenticated != true)
-                {
-                    return;
-                }
-
-                string? userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-                if (!string.IsNullOrWhiteSpace(userId))
-                {
-                    activity.SetTag("enduser.id", userId);
-                }
-            };
-        });
-
-        var otel = builder.Services.AddOpenTelemetry()
-            .WithMetrics(metrics =>
-            {
-                // Azure Monitor auto-instruments ASP.NET Core + HttpClient metrics; only add
-                // them manually when using OTLP so we don't register duplicate meter listeners.
-                if (!useAzureMonitor)
-                {
-                    metrics.AddAspNetCoreInstrumentation()
-                           .AddHttpClientInstrumentation();
-                }
-                // Runtime metrics are not included in the Azure Monitor distro.
-                metrics.AddRuntimeInstrumentation();
-            })
-            .WithTracing(tracing =>
-            {
-                tracing.AddSource(builder.Environment.ApplicationName);
-                // Azure Monitor distro auto-instruments tracing; add manually only for OTLP path.
-                if (!useAzureMonitor)
-                {
-                    tracing.AddAspNetCoreInstrumentation()
-                           .AddHttpClientInstrumentation()
-                           .AddSqlClientInstrumentation();
-                }
-            });
-
-        if (useAzureMonitor)
-        {
-            // Azure Monitor export is supported cross-platform, but the profiler currently only
-            // supports Windows and Linux.
-            var azureMonitor = otel.UseAzureMonitor();
-            if (profilerSupportedPlatform)
-                azureMonitor.AddAzureMonitorProfiler();
-            else
-                profilerSkippedUnsupportedPlatform = true;
-        }
-        else if (useOtlp)
-            otel.UseOtlpExporter();
+        bool profilerSkippedUnsupportedPlatform = builder.ConfigureApplicationTelemetry();
 
         // HttpClient defaults — standard retry/circuit breaker for all named clients.
-        builder.Services.ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler());
+        builder.Services.AddGlobalHttpClientDefaults();
 
         builder.Services.AddHttpClient("HaveIBeenPwned", c =>
         {
@@ -136,22 +53,21 @@ public partial class Program
         });
 
         builder.Services.AddTrustedForwardedHeaders(builder.Configuration, builder.Environment);
+        builder.Services.AddHttpsRedirection(options =>
+        {
+            options.HttpsPort = 443;
+        });
 
         ConfigurationManager configuration = builder.Configuration;
         string connectionString = builder.Configuration.GetConnectionString("EssentialCSharpWebContextConnection") ?? throw new InvalidOperationException("Connection string 'EssentialCSharpWebContextConnection' not found.");
 
-        // Create a logger that's accessible throughout the entire method
-        var loggerFactory = LoggerFactory.Create(loggingBuilder =>
-            loggingBuilder.AddConsole().SetMinimumLevel(LogLevel.Information));
-        var initialLogger = loggerFactory.CreateLogger<Program>();
-        if (profilerSkippedUnsupportedPlatform)
-            LogSkippingUnsupportedAzureMonitorProfiler(initialLogger, RuntimeInformation.OSDescription);
-
         builder.Services.AddDbContext<EssentialCSharpWebContext>(options => options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(5)));
 
-        // Must be registered before AddDataProtection(): hosted services start in registration
-        // order, and DataProtectionHostedService reads DataProtectionKeys during startup.
-        builder.Services.AddHostedService<DatabaseMigrationService>();
+        if (builder.Environment.IsDevelopment())
+        {
+            // Must run before DataProtectionHostedService, which reads DataProtectionKeys.
+            builder.Services.AddHostedService<DatabaseMigrationService>();
+        }
 
         // Data Protection — persist keys to SQL Server so they survive container restarts.
         // SetApplicationName ensures the discriminator is stable across container hostname changes.
@@ -191,6 +107,7 @@ public partial class Program
             //options.Stores.ProtectPersonalData = true;
         })
             .AddEntityFrameworkStores<EssentialCSharpWebContext>()
+             .AddUserStore<UniqueEmailUserStore>()
              .AddPasswordValidator<UsernameOrEmailAsPasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<Top100000PasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<PwnedPasswordValidator<EssentialCSharpWebUser>>();
@@ -257,28 +174,46 @@ public partial class Program
             options.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
         });
 
-        if (!builder.Environment.IsDevelopment())
+        // In Development, a MailPit reference from the Aspire AppHost routes Identity email to that local SMTP
+        // catcher; without one, Identity's no-op sender applies. Every other environment uses Mailjet, unchanged.
+        IConfigurationSection authMessageSenderSection = builder.Configuration.GetSection(AuthMessageSenderOptions.AuthMessageSender);
+        string? mailPitConnectionString = builder.Configuration.GetConnectionString(SmtpEndpoint.ConnectionStringName);
+        SmtpEndpoint? smtpEndpoint = null;
+        if (builder.Environment.IsDevelopment())
         {
-            builder.Services.AddTransient<IEmailSender, EmailSender>();
+            if (SmtpEndpoint.TryParse(mailPitConnectionString, out smtpEndpoint))
+            {
+                // Unvalidated: no Mailjet keys are needed locally; only the optional From address is read.
+                builder.Services.Configure<AuthMessageSenderOptions>(authMessageSenderSection);
+                builder.Services.AddSingleton(smtpEndpoint);
+                builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
+            }
         }
-        builder.Services.Configure<AuthMessageSenderOptions>(builder.Configuration.GetSection(AuthMessageSenderOptions.AuthMessageSender));
+        else if (!string.IsNullOrWhiteSpace(mailPitConnectionString))
+        {
+            // Fail closed: a stray setting must not divert real email to a plaintext local catcher.
+            throw new InvalidOperationException(
+                $"ConnectionStrings:{SmtpEndpoint.ConnectionStringName} is for local development only and must not be " +
+                "set in non-Development environments, which send email through Mailjet.");
+        }
+
+        builder.Services.AddMailjetEmailSender(authMessageSenderSection, builder.Environment);
         builder.Services.Configure<SiteSettings>(builder.Configuration.GetSection(SiteSettings.SectionName));
+        builder.Services.Configure<ContentRateLimitOptions>(builder.Configuration.GetSection(ContentRateLimitOptions.SectionName));
 
         // Add services to the container.
         builder.Services.AddRazorPages();
         builder.Services.AddOutputCache();
         builder.Services.AddCaptchaService(builder.Configuration.GetSection(CaptchaOptions.CaptchaSender));
         builder.Services.AddSingleton<ISiteMappingService, SiteMappingService>();
+        builder.Services.AddSingleton<ChapterDescriptionService>();
         builder.Services.AddSingleton<IRouteConfigurationService, RouteConfigurationService>();
         builder.Services.AddSingleton<IListingSourceCodeService, ListingSourceCodeService>();
         builder.Services.AddSingleton<IBookToolQueryService, BookToolQueryService>();
         builder.Services.AddScoped<IReferralService, ReferralService>();
 
-        // Add AI Chat services
-        if (!builder.Environment.IsDevelopment())
-        {
-            builder.Services.AddAzureOpenAIServices(configuration);
-        }
+        // Add AI Chat services using configuration-driven backend selection.
+        builder.Services.AddConfiguredChatServices(configuration);
 
         // MCP server — always enabled, authenticated via opaque DB-backed tokens.
         builder.Services.AddScoped<McpApiTokenService>();
@@ -413,17 +348,6 @@ public partial class Program
 
         if (!builder.Environment.IsDevelopment())
         {
-            builder.Services.AddHttpClient<IMailjetClient, MailjetClient>(client =>
-            {
-                //set BaseAddress, MediaType, UserAgent
-                client.SetDefaultSettings();
-
-                client.UseBasicAuthentication(configuration["AuthMessageSender:APIKey"], configuration["AuthMessageSender:SecretKey"]);
-            });
-        }
-
-        if (!builder.Environment.IsDevelopment())
-        {
             builder.Services.AddAuthentication()
              .AddMicrosoftAccount(microsoftoptions =>
              {
@@ -441,9 +365,22 @@ public partial class Program
              });
         }
 
-        loggerFactory.Dispose();
-
         WebApplication app = builder.Build();
+
+        if (smtpEndpoint is not null)
+        {
+            // MailKit's SMTP span source always exists; its meters (experimental) must be created explicitly.
+            // Attributes are server, port, peer IP, operation and error type only; no addresses or content.
+            // Parameterless on purpose: MailKit caches the meter in a static (??=), so a meter from this host's
+            // IMeterFactory would be disposed with the host and reused by any later host in the same process.
+            MailKit.Telemetry.SmtpClient.Configure();
+            MailKit.Telemetry.Socket.Configure();
+        }
+
+        if (profilerSkippedUnsupportedPlatform)
+            LogSkippingUnsupportedAzureMonitorProfiler(
+                app.Services.GetRequiredService<ILogger<Program>>(),
+                RuntimeInformation.OSDescription);
 
         // Configure the HTTP request pipeline.
         if (!app.Environment.IsDevelopment())
@@ -457,7 +394,9 @@ public partial class Program
                 ? configuredBaseUri.Host[4..]
                 : configuredBaseUri.Host;
             string wwwHost = $"www.{apexHost}";
-            string redirectAuthority = new UriBuilder(configuredBaseUri) { Host = apexHost }.Uri.GetLeftPart(UriPartial.Authority);
+            Uri apexUri = new UriBuilder(configuredBaseUri) { Host = apexHost }.Uri;
+            string redirectScheme = apexUri.Scheme;
+            HostString redirectHost = new HostString(apexUri.Authority);
 
             app.UseExceptionHandler(exceptionApp =>
             {
@@ -488,40 +427,24 @@ public partial class Program
                     }
                 });
             });
-            app.UseForwardedHeaders();
-
-            // Build dynamic CSP — TryDotNet origin comes from runtime config
-            string? tryDotNetOrigin = app.Configuration["TryDotNet:Origin"];
-            string tryDotNetSources = string.Empty;
-            if (!string.IsNullOrWhiteSpace(tryDotNetOrigin))
+            // Skip manual UseForwardedHeaders when ASPNETCORE_FORWARDEDHEADERS_ENABLED=true;
+            // the built-in startup filter already called it before this pipeline runs.
+            if (!string.Equals(app.Configuration["ASPNETCORE_FORWARDEDHEADERS_ENABLED"], "true", StringComparison.OrdinalIgnoreCase))
             {
-                if (Uri.TryCreate(tryDotNetOrigin, UriKind.Absolute, out Uri? tryDotNetUri))
-                {
-                    tryDotNetSources = $" {tryDotNetUri.GetLeftPart(UriPartial.Authority)}";
-                }
-                else
-                {
-                    LogIgnoringInvalidTryDotNetOrigin(app.Logger, tryDotNetOrigin);
-                }
+                app.UseForwardedHeaders();
             }
 
-            string csp = string.Join("; ",
-                $"default-src 'self'",
-                $"script-src 'self' 'unsafe-inline' cdn.jsdelivr.net www.clarity.ms www.googletagmanager.com js.monitor.azure.com https://hcaptcha.com https://*.hcaptcha.com{tryDotNetSources}",
-                $"style-src 'self' 'unsafe-inline' cdnjs.cloudflare.com fonts.googleapis.com https://hcaptcha.com https://*.hcaptcha.com",
-                $"font-src 'self' fonts.gstatic.com cdnjs.cloudflare.com",
-                $"img-src 'self' data: https:",
-                $"connect-src 'self' https://hcaptcha.com https://*.hcaptcha.com https://api.pwnedpasswords.com https://*.algolia.net https://*.algolianet.com https://*.google-analytics.com https://*.clarity.ms https://*.in.applicationinsights.azure.com{GetApplicationInsightsCspSources(app.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"], app.Logger)}{tryDotNetSources}",
-                $"frame-src https://hcaptcha.com https://*.hcaptcha.com https://newassets.hcaptcha.com{tryDotNetSources}",
-                $"worker-src blob:",
-                $"frame-ancestors 'none'",
-                $"base-uri 'self'",
-                $"form-action 'self' https://login.microsoftonline.com https://github.com"
-            );
+            string csp = BuildContentSecurityPolicy(app.Configuration, app.Logger);
 
-            app.UseSecurityHeadersMiddleware(new SecurityHeadersBuilder()
+            SecurityHeadersBuilder securityHeaders = new SecurityHeadersBuilder()
                 .AddDefaultSecurePolicy()
-                .AddContentSecurityPolicy(csp));
+                .AddContentSecurityPolicy(csp);
+            if (!app.Environment.IsProduction())
+            {
+                // Keeps non-production deployments (e.g. dev.essentialcsharp.com) out of search results.
+                securityHeaders.AddCustomHeader("X-Robots-Tag", "noindex, nofollow");
+            }
+            app.UseSecurityHeadersMiddleware(securityHeaders);
 
             // Redirect configured www host to configured apex host (permanent 301).
             // Must be after UseForwardedHeaders so the Host header reflects the real hostname.
@@ -529,7 +452,7 @@ public partial class Program
             {
                 if (string.Equals(context.Request.Host.Host, wwwHost, StringComparison.OrdinalIgnoreCase))
                 {
-                    string redirectUrl = $"{redirectAuthority}{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}";
+                    string redirectUrl = UriHelper.BuildAbsolute(redirectScheme, redirectHost, context.Request.PathBase, context.Request.Path, context.Request.QueryString);
                     context.Response.Redirect(redirectUrl, permanent: true);
                     return;
                 }
@@ -539,7 +462,15 @@ public partial class Program
         else
         {
             app.UseDeveloperExceptionPage();
-            app.UseForwardedHeaders();
+            if (!string.Equals(app.Configuration["ASPNETCORE_FORWARDEDHEADERS_ENABLED"], "true", StringComparison.OrdinalIgnoreCase))
+            {
+                app.UseForwardedHeaders();
+            }
+
+            // Report-only in Development: a host the policy would block shows up as a console
+            // violation locally, without breaking dev tooling.
+            app.UseSecurityHeadersMiddleware(new SecurityHeadersBuilder()
+                .AddContentSecurityPolicyReportOnly(BuildContentSecurityPolicy(app.Configuration, app.Logger)));
         }
 
         app.MapHealthChecks("/health").DisableRateLimiting();
@@ -548,9 +479,16 @@ public partial class Program
             Predicate = r => r.Tags.Contains("live")
         }).DisableRateLimiting();
 
-        if (app.Environment.IsDevelopment())
+        // Build identity for deployment checks.
+        app.MapMethods("/version", [HttpMethods.Get, HttpMethods.Head], (HttpResponse response) =>
         {
-        app.UseHttpsRedirection();
+            response.Headers.CacheControl = "no-store";
+            return Results.Ok(BuildInfo.Current);
+        }).DisableRateLimiting();
+
+        if (!app.Environment.IsDevelopment())
+        {
+            app.UseHttpsRedirection();
         }
         app.UseStaticFiles();
 
@@ -562,28 +500,13 @@ public partial class Program
 
         app.UseAuthentication();
 
+        // /mcp uses a named non-default scheme. Normalize the principal before
+        // rate limiting so valid MCP requests partition by MCP user while
+        // missing/invalid bearer requests fall back to the anonymous/IP bucket
+        // instead of inheriting the site's cookie principal.
         app.UseWhen(
             context => context.Request.Path.StartsWithSegments("/mcp"),
-            branch => branch.Use(async (context, next) =>
-            {
-                // /mcp uses a named non-default scheme. Normalize the principal before
-                // rate limiting so valid MCP requests partition by MCP user while
-                // missing/invalid bearer requests fall back to the anonymous/IP bucket
-                // instead of inheriting the site's cookie principal.
-                McpApiTokenService.ResolvedMcpApiToken? resolvedToken = null;
-                if (McpBearerAuthentication.TryGetRawToken(context.Request, out string? rawToken))
-                {
-                    var tokenService = context.RequestServices.GetRequiredService<McpApiTokenService>();
-                    resolvedToken = await tokenService.ResolveValidTokenAsync(rawToken, context.RequestAborted);
-                    McpBearerAuthentication.StoreResolution(context, resolvedToken);
-                }
-
-                context.User = resolvedToken is not null
-                    ? McpBearerAuthentication.CreatePrincipal(resolvedToken.UserId)
-                    : new ClaimsPrincipal(new ClaimsIdentity());
-
-                await next(context);
-            }));
+            branch => branch.UseMiddleware<McpTokenNormalizationMiddleware>());
 
         app.UseRateLimiter();
 
@@ -619,6 +542,11 @@ public partial class Program
         }).DisableRateLimiting();
 
         app.MapFallbackToController("Index", "Home");
+
+        // Construct content-backed singletons now so an unreadable content file fails startup (the new
+        // revision never takes traffic) instead of surfacing as a 500 on the first page request.
+        app.Services.GetRequiredService<ChapterDescriptionService>();
+        app.Services.GetRequiredService<IGuidelinesService>();
 
         // Validate sitemap data at startup — logs errors but allows startup to continue
         var siteMappingService = app.Services.GetRequiredService<ISiteMappingService>();
@@ -662,11 +590,63 @@ public partial class Program
     [LoggerMessage(Level = LogLevel.Warning, Message = "Application Insights connection string has a non-HTTPS or unparseable IngestionEndpoint value ({Endpoint}); omitting from CSP connect-src.")]
     private static partial void LogInvalidApplicationInsightsIngestionEndpoint(ILogger logger, string? endpoint);
 
-    private static string GetApplicationInsightsCspSources(string? connectionString, ILogger? logger = null)
+    internal static string BuildContentSecurityPolicy(IConfiguration configuration, ILogger? logger = null)
+    {
+        string[] hCaptcha = ["https://hcaptcha.com", "https://*.hcaptcha.com"];
+        // Clarity's tag (www.clarity.ms) loads its tracker from scripts.clarity.ms and load-balances
+        // across [a-z].clarity.ms, so allow the wildcard plus c.bing.com as Clarity's CSP docs require:
+        // https://learn.microsoft.com/clarity/setup-and-installation/clarity-csp
+        string[] clarity = ["https://*.clarity.ms", "https://c.bing.com"];
+        string[] tryDotNet = GetTryDotNetCspSources(configuration["TryDotNet:Origin"], logger);
+        string[] applicationInsights = GetApplicationInsightsCspSources(configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"], logger);
+
+        (string Directive, string[] Sources)[] policy =
+        [
+            ("default-src", ["'self'"]),
+            // jsDelivr is only used for DocSearch (wwwroot/js/algoliaDocSearch.js), so allow just that package path.
+            ("script-src", ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net/npm/@docsearch/", .. clarity, "www.googletagmanager.com", "js.monitor.azure.com", .. hCaptcha, .. tryDotNet]),
+            ("style-src", ["'self'", $"'nonce-{CspNonce.Placeholder}'", "cdnjs.cloudflare.com", "fonts.googleapis.com", .. hCaptcha]),
+            ("style-src-attr", ["'unsafe-inline'"]),
+            ("font-src", ["'self'", "fonts.gstatic.com", "cdnjs.cloudflare.com"]),
+            ("img-src", ["'self'", "data:", "https:"]),
+            // Application Insights fetches its CDN config from js.monitor.azure.com.
+            ("connect-src", ["'self'", .. hCaptcha, "https://api.pwnedpasswords.com", "https://*.algolia.net", "https://*.algolianet.com",
+                "https://*.google-analytics.com", .. clarity, "https://js.monitor.azure.com", "https://*.in.applicationinsights.azure.com",
+                .. applicationInsights, .. tryDotNet]),
+            ("frame-src", [.. hCaptcha, .. tryDotNet]),
+            ("worker-src", ["blob:"]),
+            ("frame-ancestors", ["'none'"]),
+            ("base-uri", ["'self'"]),
+            ("form-action", ["'self'", "https://login.microsoftonline.com", "https://github.com"]),
+        ];
+
+        return string.Join("; ", policy.Select(entry => $"{entry.Directive} {string.Join(' ', entry.Sources)}"));
+    }
+
+    private static string[] GetTryDotNetCspSources(string? origin, ILogger? logger)
+    {
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return [];
+        }
+
+        if (Uri.TryCreate(origin, UriKind.Absolute, out Uri? uri))
+        {
+            return [uri.GetLeftPart(UriPartial.Authority)];
+        }
+
+        if (logger is not null)
+        {
+            LogIgnoringInvalidTryDotNetOrigin(logger, origin);
+        }
+        return [];
+    }
+
+    private static string[] GetApplicationInsightsCspSources(string? connectionString, ILogger? logger = null)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            return string.Empty;
+            return [];
         }
 
         string? ingestionEndpoint = GetConnectionStringValue(connectionString, "IngestionEndpoint");
@@ -678,10 +658,10 @@ public partial class Program
             {
                 LogInvalidApplicationInsightsIngestionEndpoint(logger, ingestionEndpoint);
             }
-            return string.Empty;
+            return [];
         }
 
-        return $" {ingestionUri.GetLeftPart(UriPartial.Authority)}";
+        return [ingestionUri.GetLeftPart(UriPartial.Authority)];
     }
 
     private static string? GetConnectionStringValue(string connectionString, string key)
