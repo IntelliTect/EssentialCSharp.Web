@@ -60,7 +60,7 @@ public sealed partial class BookContentTool
         }
 
         string contentRoot = Path.GetFullPath(_environment.ContentRootPath);
-        string filePath = Path.GetFullPath(Path.Join(contentRoot, Path.Join(mapping.PagePath)));
+        string filePath = Path.GetFullPath(Path.Join([contentRoot, .. mapping.PagePath]));
         string relative = Path.GetRelativePath(contentRoot, filePath);
         if (relative == ".." ||
             relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||

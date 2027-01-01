@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.4
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra AS base
 WORKDIR /app
 EXPOSE 8080
 EXPOSE 8081
@@ -15,7 +15,7 @@ COPY EssentialCSharp.Web/src ./src
 COPY EssentialCSharp.Web/wwwroot/js ./wwwroot/js
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.403 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS build
 ARG ACCESS_TO_NUGET_FEED=true
 ENV ACCESS_TO_NUGET_FEED=$ACCESS_TO_NUGET_FEED
 WORKDIR /src

@@ -130,7 +130,7 @@ public sealed class BookSearchTool
         if (_SearchService is not null)
         {
             var results = await _SearchService.ExecuteVectorSearch(concept, top: maxResults, cancellationToken: cancellationToken);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> seen = [with(StringComparer.OrdinalIgnoreCase)];
             foreach (var r in results)
             {
                 string heading = r.Record.Heading ?? "";
@@ -321,13 +321,13 @@ public sealed class BookSearchTool
         var results = await _SearchService.ExecuteVectorSearch(query, top: maxResults, cancellationToken: cancellationToken);
 
         List<RelatedSectionMatchTextResult> relatedSections = [];
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { mapping.RawHeading };
+        HashSet<string> seen = [with(StringComparer.OrdinalIgnoreCase), mapping.RawHeading];
         Dictionary<int, Dictionary<string, SiteMapping>> mappingsByChapter = [];
         foreach (SiteMapping candidate in _SiteMappingService.SiteMappings)
         {
             if (!mappingsByChapter.TryGetValue(candidate.ChapterNumber, out Dictionary<string, SiteMapping>? chapterMappings))
             {
-                chapterMappings = new Dictionary<string, SiteMapping>(StringComparer.OrdinalIgnoreCase);
+                chapterMappings = [with(StringComparer.OrdinalIgnoreCase)];
                 mappingsByChapter[candidate.ChapterNumber] = chapterMappings;
             }
 

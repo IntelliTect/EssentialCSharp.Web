@@ -140,7 +140,7 @@ jobs:
         run: dotnet build -p:ContinuousIntegrationBuild=True -p:ReleaseDateAttribute=True -p:SkipFrontendBuild=true --configuration Release --no-restore
 
       - name: Install Playwright Chromium for journey tests
-        run: pwsh dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
 
       - name: Expose GitHub Actions Runtime
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -157,7 +157,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-captures-${{ github.run_attempt }}
-          path: dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright-artifacts
+          path: dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net11.0/playwright-artifacts
           if-no-files-found: ignore
           retention-days: 7
 
@@ -284,7 +284,7 @@ jobs:
 
       - name: Install Playwright Chromium for journey tests
         if: matrix.collect_coverage
-        run: pwsh dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
 
       - name: Restore local .NET tools
         if: matrix.collect_coverage
@@ -317,7 +317,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-captures-${{ github.run_attempt }}
-          path: dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net10.0/playwright-artifacts
+          path: dev/EssentialCSharp.Web.AppHost.Tests/bin/Release/net11.0/playwright-artifacts
           if-no-files-found: ignore
           retention-days: 7
 
@@ -524,7 +524,7 @@ jobs:
         run: dotnet build EssentialCSharp.Web.E2ETests/EssentialCSharp.Web.E2ETests.csproj --configuration Release
 
       - name: Install Playwright Chromium for smoke tests
-        run: pwsh EssentialCSharp.Web.E2ETests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh EssentialCSharp.Web.E2ETests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
 
       - name: Wait for the new revision to serve this commit
         id: wait-for-revision
@@ -563,7 +563,7 @@ jobs:
           name: smoke-test-results
           path: |
             ${{ runner.temp }}/smoke-results
-            EssentialCSharp.Web.E2ETests/bin/Release/net10.0/playwright-artifacts
+            EssentialCSharp.Web.E2ETests/bin/Release/net11.0/playwright-artifacts
           if-no-files-found: ignore
 
       - name: Logout of Azure CLI
