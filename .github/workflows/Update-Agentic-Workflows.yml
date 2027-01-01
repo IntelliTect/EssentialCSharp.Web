@@ -24,7 +24,9 @@ jobs:
 
       - uses: github/gh-aw/actions/setup-cli@f6424c4173ca7bfd2039befda9d0501e9ce2a116 # v1.5.3
         with:
-          version: latest
+          # Pinned to pre-release v1.4.9 for the repo-memory staged blob reader fix (github/gh-aw#85286);
+          # v1.4.8, the latest stable, breaks push_repo_memory. Return to `latest` once a stable release includes it.
+          version: v1.4.9
 
       - name: Update workflow sources and compile
         env:
