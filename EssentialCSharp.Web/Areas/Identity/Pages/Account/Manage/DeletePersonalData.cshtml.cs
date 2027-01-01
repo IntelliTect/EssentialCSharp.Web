@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Extensions;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -78,6 +79,7 @@ public partial class DeletePersonalDataModel(
         }
 
         await signInManager.SignOutAsync();
+        Response.ClearSiteStorage();
 
         LogUserDeletedThemselves(logger, userId);
 

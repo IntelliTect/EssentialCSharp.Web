@@ -22,16 +22,16 @@ public partial class ChatController : ControllerBase
         "This request could not be completed because it did not meet the content safety policy.";
 
     private readonly IChatCompletionService _ChatService;
-    private readonly ResponseIdValidationService _ResponseIdValidationService;
+    private readonly ChatConversationTokenService _ConversationTokens;
     private readonly ICaptchaValidationService _CaptchaValidationService;
     private readonly ILogger<ChatController> _Logger;
 
     public ChatController(ILogger<ChatController> logger, IChatCompletionService chatService,
-        ResponseIdValidationService responseIdValidationService,
+        ChatConversationTokenService conversationTokens,
         ICaptchaValidationService captchaValidationService)
     {
         _ChatService = chatService;
-        _ResponseIdValidationService = responseIdValidationService;
+        _ConversationTokens = conversationTokens;
         _CaptchaValidationService = captchaValidationService;
         _Logger = logger;
     }
@@ -53,11 +53,7 @@ public partial class ChatController : ControllerBase
             return HandleCaptchaValidationFailure(captchaValidation);
         }
 
-        var previousResponseId = string.IsNullOrWhiteSpace(request.PreviousResponseId)
-            ? null
-            : request.PreviousResponseId.Trim();
-
-        if (!_ResponseIdValidationService.ValidateResponseId(userId, previousResponseId))
+        if (!TryGetPreviousResponseId(userId, request, out string? previousResponseId))
             return BadRequest(new { error = "Invalid conversation context." });
 
         if (!_ChatService.IsAvailable)
@@ -75,12 +71,10 @@ public partial class ChatController : ControllerBase
                 endUserId: userId,
                 cancellationToken: cancellationToken);
 
-            _ResponseIdValidationService.RecordResponseId(userId, responseId);
-
             return Ok(new ChatMessageResponse
             {
                 Response = response,
-                ResponseId = responseId,
+                ResponseId = _ConversationTokens.Protect(userId, responseId),
                 Timestamp = DateTime.UtcNow
             });
         }
@@ -128,11 +122,7 @@ public partial class ChatController : ControllerBase
             return;
         }
 
-        var previousResponseId = string.IsNullOrWhiteSpace(request.PreviousResponseId)
-            ? null
-            : request.PreviousResponseId.Trim();
-
-        if (!_ResponseIdValidationService.ValidateResponseId(userId, previousResponseId))
+        if (!TryGetPreviousResponseId(userId, request, out string? previousResponseId))
         {
             Response.StatusCode = 400;
             await Response.WriteAsJsonAsync(new { error = "Invalid conversation context." }, cancellationToken);
@@ -177,11 +167,9 @@ public partial class ChatController : ControllerBase
 
                 if (!string.IsNullOrEmpty(responseId))
                 {
-                    // Record ownership for every responseId emitted — one per API call leg
-                    // (initial request + each tool-call continuation). This ensures all leg IDs
-                    // are bound to the authenticated user before being forwarded to the client.
-                    _ResponseIdValidationService.RecordResponseId(userId, responseId);
-                    var eventData = JsonSerializer.Serialize(new { type = "responseId", data = responseId });
+                    // Every response ID (one per API call leg: the initial request and each tool-call
+                    // continuation) reaches the client only as a token bound to this user.
+                    var eventData = JsonSerializer.Serialize(new { type = "responseId", data = _ConversationTokens.Protect(userId, responseId) });
                     await Response.WriteAsync($"data: {eventData}\n\n", cancellationToken);
                     await Response.Body.FlushAsync(cancellationToken);
                 }
@@ -328,6 +316,17 @@ public partial class ChatController : ControllerBase
             {
             }
         }
+    }
+
+    /// <summary>
+    /// Resolves the client's continuation token to the backend response ID. A missing token starts a new conversation;
+    /// a token that is invalid, expired or issued to another user is rejected.
+    /// </summary>
+    private bool TryGetPreviousResponseId(string userId, ChatMessageRequest request, out string? previousResponseId)
+    {
+        previousResponseId = null;
+        string? token = request.PreviousResponseId?.Trim();
+        return string.IsNullOrEmpty(token) || _ConversationTokens.TryGetResponseId(userId, token, out previousResponseId);
     }
 
     private IActionResult HandleCaptchaValidationFailure(CaptchaValidationResult captchaValidation)

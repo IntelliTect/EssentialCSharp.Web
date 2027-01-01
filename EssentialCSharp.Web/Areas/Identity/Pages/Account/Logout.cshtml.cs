@@ -1,4 +1,5 @@
 ﻿using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Extensions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -11,6 +12,7 @@ public partial class LogoutModel(SignInManager<EssentialCSharpWebUser> signInMan
     {
         await signInManager.SignOutAsync();
         LogUserLoggedOut(logger);
+        Response.ClearSiteStorage();
         // This needs to be a redirect so that the browser performs a new
         // request and the identity for the user gets updated.
         return returnUrl is not null ? LocalRedirect(returnUrl) : RedirectToPage();
