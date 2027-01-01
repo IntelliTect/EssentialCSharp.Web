@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": 1830,
-    "investigation_after": 1830
+    "investigation_after": 1831
   },
   "issues": [
     {
@@ -58,6 +58,12 @@
       "state": "resolution_recommended",
       "updated_at": "2027-01-01",
       "note": "Root cause fixed by merged PR #1824; recommended closure after one successful deploy-development migration run."
+    },
+    {
+      "number": 1830,
+      "state": "commented",
+      "updated_at": "2027-01-01",
+      "note": "Verified failure is a flaky ReadingJourney previous-link assertion (not .NET 11 incompatibility); opened draft fix PR from branch repo-assist/fix-issue-1830-prev-link."
     }
   ],
   "fixes": [],
@@ -75,14 +81,31 @@
       "follow_up": "Reassess after #1490 review outcome or after new profiling evidence."
     },
     {
+      "area": "tests",
+      "checked_at": "2027-01-01",
+      "result": "Stabilized ReadingJourney previous-link assertion source to avoid transient empty PREVIOUS_PAGE values seen in CI issue #1830.",
+      "follow_up": "Validate the AppHost journey suite in CI where Aspire CLI is available."
+    },
+    {
+      "area": "code",
+      "checked_at": "2027-01-01",
+      "result": "Assessed selected coding-improvement scope and deferred standalone code-only refactors this run in favor of the higher-value test reliability fix for #1830.",
+      "follow_up": "Revisit low-risk readability/refactor candidates after CI stability issues are reduced."
+    },
+    {
       "area": "repo_assist_prs",
       "checked_at": "2027-01-01",
-      "result": "Open Repo Assist PR inventory remains at 6 (#1811, #1504, #1490, #1439, #1409, #1404); pushed conflict-resolution update to #1409.",
-      "follow_up": "Maintainer review and merge/close decisions are pending; monitor CI on #1409 after the branch update."
+      "result": "Opened a new draft Repo Assist PR for #1830 (branch repo-assist/fix-issue-1830-prev-link); previous open Repo Assist PRs still require maintainer review.",
+      "follow_up": "Review and merge/close open Repo Assist PRs, including the new #1830 fix PR when available in the list."
     }
   ],
   "completed_actions": [],
   "priorities": [
+    {
+      "task": 2,
+      "item": "#1830",
+      "note": "Review and merge the draft previous-link assertion stabilization PR, then close #1830 once CI confirms the AppHost journey test is stable."
+    },
     {
       "task": 2,
       "item": "#1826",
@@ -92,11 +115,6 @@
       "task": 2,
       "item": "#1827",
       "note": "Close after maintainers confirm deploy-development migration success post-#1824."
-    },
-    {
-      "task": 2,
-      "item": "#1830",
-      "note": "Collect concrete failing test output on latest main to verify whether .NET 11 test failure is still active."
     },
     {
       "task": 2,
