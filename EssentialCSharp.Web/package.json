@@ -21,7 +21,7 @@
     "vuetify": "4.4.2"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "6.1.1",
+    "@vitejs/plugin-vue": "6.1.2",
     "vite": "8.4.6"
   }
 }
