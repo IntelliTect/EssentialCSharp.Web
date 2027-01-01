@@ -49,7 +49,8 @@ public class HealthProbeHttpsRedirectTests : IntegrationTestBase
             builder.UseEnvironment("Staging");
             builder.UseSetting("ASPNETCORE_FORWARDEDHEADERS_ENABLED", "true");
 
-            // Staging loads no appsettings.Development.json, so supply the settings startup requires.
+            // Staging loads no appsettings.Development.json, so supply the settings startup requires. Set all of
+            // them here: CI has no user secrets, so a value that only a developer's secrets provide fails there.
             // None of these services is contacted: the factory swaps in SQLite, and the Key Vault
             // key encryptor is removed below.
             builder.UseSetting("ConnectionStrings:EssentialCSharpWebContextConnection", "Server=unused;Database=unused");
@@ -59,6 +60,9 @@ public class HealthProbeHttpsRedirectTests : IntegrationTestBase
             builder.UseSetting("authentication:github:clientId", "test");
             builder.UseSetting("authentication:github:clientSecret", "test");
             builder.UseSetting("HCaptcha:AllowTestKeys", "true");
+            builder.UseSetting("AuthMessageSender:APIKey", "test");
+            builder.UseSetting("AuthMessageSender:SecretKey", "test");
+            builder.UseSetting("AuthMessageSender:SendFromEmail", "no-reply@example.com");
 
             builder.ConfigureServices(services =>
             {
