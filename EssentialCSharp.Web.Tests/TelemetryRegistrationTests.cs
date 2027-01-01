@@ -258,9 +258,11 @@ public class TelemetryRegistrationTests
         // same TracerProvider. The latter two ignore the Recorded flag, so also check a processor that sees every OnEnd.
         var ended = new ConcurrentQueue<Activity>();
         var exported = new ConcurrentQueue<Activity>();
+        using var endRecorder = new OnEndRecorder(ended.Enqueue);
+        using var exportProcessor = new SimpleActivityExportProcessor(new RecordingExporter<Activity>(exported.Enqueue));
         builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing
-            .AddProcessor(new OnEndRecorder(ended.Enqueue))
-            .AddProcessor(new SimpleActivityExportProcessor(new RecordingExporter<Activity>(exported.Enqueue))));
+            .AddProcessor(endRecorder)
+            .AddProcessor(exportProcessor));
 
         await using WebApplication app = builder.Build();
         app.MapHealthChecks("/health");
