@@ -1,8 +1,8 @@
 {
   "version": 1,
   "cursors": {
-    "labelling_after": 1496,
-    "investigation_after": 1806
+    "labelling_after": 1830,
+    "investigation_after": 1830
   },
   "issues": [
     {
@@ -36,10 +36,28 @@
       "note": "OAuth state error was addressed by merged PR #797; recommended closure remains pending."
     },
     {
+      "number": 1610,
+      "state": "awaiting_clarification",
+      "updated_at": "2027-01-01",
+      "note": "Current main branch no longer contains WordCountService; requested updated target component path or stale-issue closure confirmation."
+    },
+    {
       "number": 1806,
       "state": "commented",
       "updated_at": "2027-01-01",
       "note": "Verified recent macOS non-blocking failures are restore/version-skew (NU1608), not runner-capacity acquisition failures."
+    },
+    {
+      "number": 1826,
+      "state": "resolution_recommended",
+      "updated_at": "2027-01-01",
+      "note": "Duplicate/superseded by #1827 and merged fix PR #1824; recommended closure after confirming no repeat migration failures."
+    },
+    {
+      "number": 1827,
+      "state": "resolution_recommended",
+      "updated_at": "2027-01-01",
+      "note": "Root cause fixed by merged PR #1824; recommended closure after one successful deploy-development migration run."
     }
   ],
   "fixes": [],
@@ -47,8 +65,8 @@
     {
       "area": "ci",
       "checked_at": "2027-01-01",
-      "result": "Investigated #1806 using latest Build/Test/Deploy macOS job data; runner acquisition is occurring and recent failure is restore version-skew (NU1608).",
-      "follow_up": "Keep macOS non-blocking until restore/version-skew failures are fixed, then re-evaluate required-check status after stability."
+      "result": "Investigated #1826/#1827 and confirmed the ActiveDirectoryDefault provider failure was addressed by merged PR #1824; #1830 remains open pending concrete failing test output on latest main.",
+      "follow_up": "Confirm a green deploy-development migration run and close #1826/#1827; then investigate #1830 with direct test failure evidence."
     },
     {
       "area": "performance",
@@ -59,31 +77,31 @@
     {
       "area": "repo_assist_prs",
       "checked_at": "2027-01-01",
-      "result": "Open Repo Assist PR inventory remains at 6 (#1811, #1504, #1490, #1439, #1409, #1404).",
-      "follow_up": "Maintainer review and merge/close decisions are pending."
+      "result": "Open Repo Assist PR inventory remains at 6 (#1811, #1504, #1490, #1439, #1409, #1404); pushed conflict-resolution update to #1409.",
+      "follow_up": "Maintainer review and merge/close decisions are pending; monitor CI on #1409 after the branch update."
     }
   ],
   "completed_actions": [],
   "priorities": [
     {
       "task": 2,
-      "item": "#251",
-      "note": "Close if #751 fully addressed protected-user storage, or specify remaining protection guarantees."
+      "item": "#1826",
+      "note": "Close as duplicate/superseded once maintainers confirm no further migration failures after #1824."
     },
     {
       "task": 2,
-      "item": "#346",
-      "note": "Close if #787 fully addressed the intended search outcome, or define the remaining gap."
+      "item": "#1827",
+      "note": "Close after maintainers confirm deploy-development migration success post-#1824."
+    },
+    {
+      "task": 2,
+      "item": "#1830",
+      "note": "Collect concrete failing test output on latest main to verify whether .NET 11 test failure is still active."
     },
     {
       "task": 2,
       "item": "#602",
       "note": "Maintainer decision needed on URL migration scope, redirect policy, and rollout constraints."
-    },
-    {
-      "task": 4,
-      "item": "#1806",
-      "note": "After dependency-restore/version-skew fixes, re-evaluate restoring macOS as a blocking required check."
     },
     {
       "task": 2,
