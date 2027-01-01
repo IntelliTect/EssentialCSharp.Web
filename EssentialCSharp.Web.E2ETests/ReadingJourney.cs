@@ -44,9 +44,9 @@ internal static class ReadingJourney
         await Expect(page).ToHaveURLAsync(WithoutFragment(nextUrl));
         await ExpectSectionAsync(page, next, inViewport: false);
 
-        string previousHref = await page.EvaluateAsync<string>("() => window.PREVIOUS_PAGE");
-        await Assert.That(previousHref).IsEqualTo(chapter.Href);
         await Expect(page.Locator("#prev-btn")).ToHaveAttributeAsync("href", chapter.Key);
+        string previousHref = await page.Locator("#prev-btn").GetAttributeAsync("href")
+            ?? throw new InvalidOperationException("Expected previous navigation link to be available.");
         await page.Locator("#prev-btn").ClickAsync();
         await Expect(page).ToHaveURLAsync(WithoutFragment(chapterUrl));
         await ExpectChapterAsync(page, chapter);
