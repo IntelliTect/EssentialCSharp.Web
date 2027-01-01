@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Areas.Identity.Services;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace EssentialCSharp.Web.Areas.Identity.Pages.Account;
 
-public class ResetPasswordModel(UserManager<EssentialCSharpWebUser> userManager, ICaptchaValidationService captchaValidationService, IOptions<CaptchaOptions> optionsAccessor) : PageModel
+public class ResetPasswordModel(UserManager<EssentialCSharpWebUser> userManager, ICaptchaValidationService captchaValidationService, IOptions<CaptchaOptions> optionsAccessor, IAccountOwnershipService accountOwnershipService) : PageModel
 {
     private InputModel? _Input;
     [BindProperty]
@@ -85,8 +86,9 @@ public class ResetPasswordModel(UserManager<EssentialCSharpWebUser> userManager,
         EssentialCSharpWebUser? user = await userManager.FindByEmailAsync(Input.Email);
         if (user is null)
         {
-            // Don't reveal that the user does not exist
-            return RedirectToPage("./ResetPasswordConfirmation");
+            // Don't reveal that the user does not exist: answer exactly as for a known address with a bad code.
+            ModelState.AddModelError(string.Empty, userManager.ErrorDescriber.InvalidToken().Description);
+            return Page();
         }
 
         if (Input.Password is null)
@@ -103,6 +105,11 @@ public class ResetPasswordModel(UserManager<EssentialCSharpWebUser> userManager,
         IdentityResult result = await userManager.ResetPasswordAsync(user, Input.Code, Input.Password);
         if (result.Succeeded)
         {
+            // The reset token proves control of the mailbox. External logins and MCP tokens on the account may
+            // have been added by someone else before that, so they don't survive the reset; other people's
+            // failed guesses don't keep the owner locked out; and existing sessions end.
+            await accountOwnershipService.SecureAccountAfterOwnershipProofAsync(user, cancellationToken);
+
             return RedirectToPage("./ResetPasswordConfirmation");
         }
 

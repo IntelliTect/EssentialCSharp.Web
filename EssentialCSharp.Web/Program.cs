@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using ModelContextProtocol.Protocol;
 using EssentialCSharp.Chat.Common.Extensions;
 using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Areas.Identity.Services;
 using EssentialCSharp.Web.Areas.Identity.Services.PasswordValidators;
 using EssentialCSharp.Web.Auth;
 using EssentialCSharp.Web.Data;
@@ -117,10 +118,17 @@ public partial class Program
             .AddUserSecrets<Program>()
             .AddEnvironmentVariables();
 
+        // Refresh the cookie's claims from the database every minute (the default is 30). Whether the session is
+        // still valid is checked on every request by SessionStampValidation below.
+        builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
+
         builder.Services.ConfigureApplicationCookie(options =>
         {
             options.Cookie.HttpOnly = true;
             options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+            // Check the security stamp on every authenticated request, so a session ended by a password reset (or
+            // the first email confirmation) can't do anything more. See SessionStampValidation.
+            options.Events.OnValidatePrincipal = SessionStampValidation.ValidatePrincipalAsync;
             options.SlidingExpiration = true;
             // API endpoints must return 401/403 instead of redirecting to the login page.
             // Cookie auth's default behavior (302 redirect) causes fetch() to follow the
@@ -217,6 +225,9 @@ public partial class Program
 
         // MCP server — always enabled, authenticated via opaque DB-backed tokens.
         builder.Services.AddScoped<McpApiTokenService>();
+        builder.Services.AddScoped<IAccountOwnershipService, AccountOwnershipService>();
+        builder.Services.AddScoped<IdentityEmailService>();
+        builder.Services.AddScoped<RegistrationBrowserBinding>();
 
         builder.Services.AddMemoryCache();
         builder.Services.AddSingleton(_ => new ResponseIdValidationService());

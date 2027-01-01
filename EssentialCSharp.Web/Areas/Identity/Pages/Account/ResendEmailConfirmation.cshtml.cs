@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Encodings.Web;
 using EssentialCSharp.Web.Areas.Identity.Data;
+using EssentialCSharp.Web.Areas.Identity.Services;
 using EssentialCSharp.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace EssentialCSharp.Web.Areas.Identity.Pages.Account;
 
 [AllowAnonymous]
-public partial class ResendEmailConfirmationModel(UserManager<EssentialCSharpWebUser> userManager, IEmailSender emailSender, ICaptchaValidationService captchaValidationService, IOptions<CaptchaOptions> optionsAccessor, ILogger<ResendEmailConfirmationModel> logger) : PageModel
+public partial class ResendEmailConfirmationModel(UserManager<EssentialCSharpWebUser> userManager, IdentityEmailService identityEmailService, ICaptchaValidationService captchaValidationService, IOptions<CaptchaOptions> optionsAccessor, ILogger<ResendEmailConfirmationModel> logger) : PageModel
 {
     [TempData]
     public string? StatusMessage { get; set; }
@@ -73,26 +74,9 @@ public partial class ResendEmailConfirmationModel(UserManager<EssentialCSharpWeb
             return Page();
         }
 
-        string userId = await userManager.GetUserIdAsync(user);
-        string code = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-        string? callbackUrl = Url.Page(
-            "/Account/ConfirmEmail",
-            pageHandler: null,
-            values: new { userId = userId, code = code },
-            protocol: Request.Scheme);
-
-        if (callbackUrl is null)
-        {
-            ModelState.AddModelError(string.Empty, "Error: callback url unexpectedly null.");
-            return Page();
-        }
         try
         {
-            await emailSender.SendEmailAsync(
-                Input.Email,
-                "Confirm your email",
-                $"Please confirm your account by <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>clicking here</a>.");
+            await identityEmailService.SendEmailConfirmationAsync(user);
         }
         catch (EmailSendException)
         {

@@ -39,10 +39,7 @@ public partial class IdentityEmailSmokeTests(Journeys.JourneyFixture fixture)
         await RegisterAsync(web, email, password);
         bool signedInBeforeConfirming = await CanSignInAsync(email, password);
         string confirmLink = await GetLinkFromEmailAsync(mailpit, email, "Confirm your email");
-        using (var confirmResponse = await web.GetAsync(new Uri(confirmLink)))
-        {
-            confirmResponse.EnsureSuccessStatusCode();
-        }
+        await ConfirmEmailAsync(web, confirmLink);
 
         // RequireConfirmedEmail: the account is unusable until the emailed link is followed.
         await Assert.That(signedInBeforeConfirming).IsFalse();
@@ -58,10 +55,7 @@ public partial class IdentityEmailSmokeTests(Journeys.JourneyFixture fixture)
         string oldPassword = NewPassword();
         await RegisterAsync(web, email, oldPassword);
         string confirmLink = await GetLinkFromEmailAsync(mailpit, email, "Confirm your email");
-        using (var confirmResponse = await web.GetAsync(new Uri(confirmLink)))
-        {
-            confirmResponse.EnsureSuccessStatusCode();
-        }
+        await ConfirmEmailAsync(web, confirmLink);
 
         using (var forgotResponse = await PostFormAsync(web, "/Identity/Account/ForgotPassword", new()
         {
@@ -140,6 +134,21 @@ public partial class IdentityEmailSmokeTests(Journeys.JourneyFixture fixture)
 
         using var account = await client.GetAsync(new Uri("/Identity/Account/Manage", UriKind.Relative));
         return account.StatusCode == HttpStatusCode.OK;
+    }
+
+    /// <summary>
+    /// Opens the emailed confirmation link and presses "Confirm my email": the link itself (a GET) only shows the
+    /// button, so mail scanners that open links can't confirm or change an account.
+    /// </summary>
+    private static async Task ConfirmEmailAsync(HttpClient web, string confirmLink)
+    {
+        using var response = await PostFormAsync(web, confirmLink, []);
+        response.EnsureSuccessStatusCode();
+        string body = await response.Content.ReadAsStringAsync();
+        if (!body.Contains("Thank you for confirming your email", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Email confirmation did not succeed ({(int)response.StatusCode}) for {confirmLink}.");
+        }
     }
 
     private static async Task RegisterAsync(HttpClient web, string email, string password)

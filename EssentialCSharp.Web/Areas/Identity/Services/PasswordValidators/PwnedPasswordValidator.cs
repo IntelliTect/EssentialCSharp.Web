@@ -12,7 +12,7 @@ public partial class PwnedPasswordValidator<TUser>(IHttpClientFactory httpClient
     : IPasswordValidator<TUser>
     where TUser : class
 {
-    private const string ClientName = "HaveIBeenPwned";
+    internal const string ClientName = "HaveIBeenPwned";
     private const string PwnedPasswordsRangePath = "range/";
 
     public async Task<IdentityResult> ValidateAsync(UserManager<TUser> manager, TUser user, string? password)
