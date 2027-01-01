@@ -2,7 +2,7 @@
 
   <!-- "Deployed" tests are skipped unless E2E_BASE_URL is set, so this project is harmless in the normal test run. -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>

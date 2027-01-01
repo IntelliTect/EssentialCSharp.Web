@@ -5,7 +5,7 @@ This guide will help you set up your local development environment for working o
 ## Prerequisites
 
 - [Visual Studio](https://visualstudio.microsoft.com/) (or your preferred IDE)
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download) — verify with `dotnet --info`
+- [.NET 11.0 SDK](https://dotnet.microsoft.com/download) — verify with `dotnet --info`
 
 ## Minimal Local Setup
 
