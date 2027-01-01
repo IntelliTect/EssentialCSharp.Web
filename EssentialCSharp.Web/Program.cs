@@ -33,6 +33,9 @@ public partial class Program
 {
     private static void Main(string[] args)
     {
+        // CreateBuilder loads configuration in priority order: appsettings.json, appsettings.{Environment}.json,
+        // user secrets (Development only), environment variables, then command-line args. Don't add these
+        // sources again: a re-added source moves to the top and overrides the ones meant to win over it.
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
         // Health checks (liveness/readiness probes for ACA and standalone hosting)
@@ -111,11 +114,6 @@ public partial class Program
              .AddPasswordValidator<UsernameOrEmailAsPasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<Top100000PasswordValidator<EssentialCSharpWebUser>>()
              .AddPasswordValidator<PwnedPasswordValidator<EssentialCSharpWebUser>>();
-
-        builder.Configuration
-            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
-            .AddUserSecrets<Program>()
-            .AddEnvironmentVariables();
 
         builder.Services.ConfigureApplicationCookie(options =>
         {
