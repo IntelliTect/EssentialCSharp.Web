@@ -28,6 +28,12 @@ jobs:
           # v1.4.8, the latest stable, breaks push_repo_memory. Return to `latest` once a stable release includes it.
           version: v1.4.9
 
+      # gh aw update commits before opening the PR; a fresh runner has no git identity.
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Update workflow sources and compile
         env:
           GH_TOKEN: ${{ secrets.BOT_PAT }}
