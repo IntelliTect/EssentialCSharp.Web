@@ -6,11 +6,13 @@ using Azure.Monitor.OpenTelemetry.Exporter;
 using Azure.Monitor.OpenTelemetry.Profiler.Core;
 using EssentialCSharp.Web.Extensions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -97,18 +99,43 @@ public class TelemetryRegistrationTests
         builder.ConfigureApplicationTelemetry();
         using ServiceProvider services = builder.Services.BuildServiceProvider();
         var options = services.GetRequiredService<IOptions<AspNetCoreTraceInstrumentationOptions>>().Value;
+        Func<HttpContext, bool> filter = await Assert.That(options.Filter).IsNotNull();
+        Action<Activity, HttpResponse> enrich = await Assert.That(options.EnrichWithHttpResponse).IsNotNull();
 
-        foreach (string path in new[] { "/health", "/health/ready", "/alive", "/version" })
+        foreach (string path in new[] { "/version", "/version/detail" })
         {
             var context = new DefaultHttpContext();
             context.Request.Path = path;
-            await Assert.That(options.Filter!(context)).IsFalse();
+            await Assert.That(filter(context)).IsFalse();
         }
-        foreach (string path in new[] { "/", "/healthcare", "/aliveness", "/versioned" })
+        // Probe paths must pass the start-of-request filter so failures can be kept once the status is known.
+        foreach (string path in new[] { "/", "/health", "/health/ready", "/alive", "/healthcare", "/aliveness", "/versioned" })
         {
             var context = new DefaultHttpContext();
             context.Request.Path = path;
-            await Assert.That(options.Filter!(context)).IsTrue();
+            await Assert.That(filter(context)).IsTrue();
+        }
+
+        foreach ((string path, int statusCode, bool kept) in new[]
+        {
+            ("/health", StatusCodes.Status200OK, false),
+            ("/health/ready", StatusCodes.Status204NoContent, false),
+            ("/alive", StatusCodes.Status307TemporaryRedirect, false),
+            ("/health", StatusCodes.Status429TooManyRequests, false),
+            ("/health", StatusCodes.Status503ServiceUnavailable, true),
+            ("/alive", StatusCodes.Status500InternalServerError, true),
+            ("/healthcare", StatusCodes.Status200OK, true),
+            ("/aliveness", StatusCodes.Status200OK, true),
+        })
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Path = path;
+            context.Response.StatusCode = statusCode;
+            using var activity = new Activity("probe");
+            activity.ActivityTraceFlags = ActivityTraceFlags.Recorded;
+            enrich(activity, context.Response);
+            await Assert.That(activity.IsAllDataRequested).IsEqualTo(kept);
+            await Assert.That(activity.Recorded).IsEqualTo(kept);
         }
 
         foreach ((string? authenticationType, string? userId, string? expected) in new[]
@@ -125,7 +152,7 @@ public class TelemetryRegistrationTests
                     userId is null ? [] : [new Claim(ClaimTypes.NameIdentifier, userId)], authenticationType)),
             };
             using var activity = new Activity("response");
-            options.EnrichWithHttpResponse!(activity, context.Response);
+            enrich(activity, context.Response);
             await Assert.That(activity.GetTagItem("enduser.id")).IsEqualTo(expected);
         }
     }
@@ -210,6 +237,69 @@ public class TelemetryRegistrationTests
         await Assert.That(otlp.Paths.Contains("/v1/logs")).IsTrue();
     }
 
+    [Test]
+    public async Task HealthProbes_OnlyFailedProbesReachTraceProcessors()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = "Development",
+            ApplicationName = typeof(Program).Assembly.GetName().Name,
+        });
+        builder.WebHost.UseTestServer();
+        AddSettings(builder.Configuration, null, null);
+        builder.ConfigureApplicationTelemetry();
+
+        var health = new HealthState();
+        builder.Services.AddHealthChecks().AddCheck(
+            "self",
+            () => health.IsHealthy ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(),
+            ["live"]);
+        // The Azure Monitor exporter attaches its export, standard-metrics and Live Metrics processors to this
+        // same TracerProvider. The latter two ignore the Recorded flag, so also check a processor that sees every OnEnd.
+        var ended = new ConcurrentQueue<Activity>();
+        var exported = new ConcurrentQueue<Activity>();
+        using var endRecorder = new OnEndRecorder(ended.Enqueue);
+        using var exportProcessor = new SimpleActivityExportProcessor(new RecordingExporter<Activity>(exported.Enqueue));
+        builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing
+            .AddProcessor(endRecorder)
+            .AddProcessor(exportProcessor));
+
+        await using WebApplication app = builder.Build();
+        app.MapHealthChecks("/health");
+        app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });
+        await app.StartAsync();
+        using HttpClient client = app.GetTestClient();
+
+        foreach ((bool healthy, HttpStatusCode expected) in new[]
+        {
+            (true, HttpStatusCode.OK),
+            (false, HttpStatusCode.ServiceUnavailable),
+        })
+        {
+            health.IsHealthy = healthy;
+            foreach (string path in new[] { "/health", "/alive" })
+            {
+                using HttpResponseMessage response = await client.GetAsync(path);
+                await Assert.That(response.StatusCode).IsEqualTo(expected);
+            }
+        }
+
+        await Assert.That(app.Services.GetRequiredService<TracerProvider>().ForceFlush()).IsTrue();
+
+        foreach (ConcurrentQueue<Activity> seen in new[] { ended, exported })
+        {
+            Activity[] requests = seen.Where(a => a.Kind == ActivityKind.Server).ToArray();
+            string?[] expectedPaths = ["/health", "/alive"];
+            await Assert.That(requests.Select(a => a.GetTagItem("url.path") as string)).IsEquivalentTo(expectedPaths);
+            foreach (Activity request in requests)
+            {
+                await Assert.That(request.GetTagItem("http.response.status_code"))
+                    .IsEqualTo(StatusCodes.Status503ServiceUnavailable);
+                await Assert.That(request.Status).IsEqualTo(ActivityStatusCode.Error);
+            }
+        }
+    }
+
     private static void AddSettings(ConfigurationManager configuration, string? connectionString, string? otlpEndpoint) =>
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -225,6 +315,16 @@ public class TelemetryRegistrationTests
                 record(item);
             return ExportResult.Success;
         }
+    }
+
+    private sealed class HealthState
+    {
+        public bool IsHealthy { get; set; } = true;
+    }
+
+    private sealed class OnEndRecorder(Action<Activity> record) : BaseProcessor<Activity>
+    {
+        public override void OnEnd(Activity data) => record(data);
     }
 
     private sealed class RecordingOtlpHandler : HttpMessageHandler
