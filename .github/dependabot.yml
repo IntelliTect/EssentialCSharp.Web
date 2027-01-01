@@ -52,6 +52,11 @@ updates:
     ignore:
       # gh-aw action pins are compiler-managed and updated with workflow source updates/recompilation.
       - dependency-name: "github/gh-aw-actions/*"
+    groups:
+      # init, autobuild and analyze must run the same CodeQL version, so bump them in one PR.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
 
   - package-ecosystem: "npm"
     directory: "/EssentialCSharp.Web/"
