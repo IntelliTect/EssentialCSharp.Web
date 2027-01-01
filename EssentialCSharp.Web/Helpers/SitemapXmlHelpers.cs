@@ -1,20 +1,11 @@
 using DotnetSitemapGenerator;
+using EssentialCSharp.Web.Constants;
 using EssentialCSharp.Web.Services;
 
 namespace EssentialCSharp.Web.Helpers;
 
 public static class SitemapXmlHelpers
 {
-    private static readonly IReadOnlyDictionary<string, (ChangeFrequency ChangeFrequency, decimal Priority)> RouteMetadata =
-        new Dictionary<string, (ChangeFrequency, decimal)>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["/home"] = (ChangeFrequency.Monthly, 0.5M),
-            ["/about"] = (ChangeFrequency.Monthly, 0.5M),
-            ["/announcements"] = (ChangeFrequency.Monthly, 0.5M),
-            ["/guidelines"] = (ChangeFrequency.Monthly, 0.9M),
-            ["/termsofservice"] = (ChangeFrequency.Yearly, 0.2M)
-        };
-
     public static void EnsureSitemapHealthy(List<SiteMapping> siteMappings)
     {
         var groups = siteMappings.GroupBy(item => new { item.ChapterNumber, item.PageNumber });
@@ -51,12 +42,12 @@ public static class SitemapXmlHelpers
 
         foreach (var route in controllerRoutes)
         {
-            var metadata = RouteMetadata.GetValueOrDefault(
+            var metadata = RouteConstants.SeoMetadata.RouteConfig.GetValueOrDefault(
                 route,
-                (ChangeFrequency: ChangeFrequency.Monthly, Priority: 0.5M));
+                (Frequency: ChangeFrequency.Monthly, Priority: 0.5M));
             nodes.Add(new($"{baseUrl}{route}")
             {
-                ChangeFrequency = metadata.ChangeFrequency,
+                ChangeFrequency = metadata.Frequency,
                 Priority = metadata.Priority
             });
         }

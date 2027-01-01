@@ -1,4 +1,5 @@
 using DotnetSitemapGenerator;
+using EssentialCSharp.Web.Constants;
 using EssentialCSharp.Web.Extensions;
 using EssentialCSharp.Web.Helpers;
 using EssentialCSharp.Web.Middleware;
@@ -77,7 +78,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         }
     }
 
-    [Route("/TermsOfService",
+    [Route(RouteConstants.StaticPages.TermsOfService,
        Name = "TermsOfService")]
     public IActionResult TermsOfService()
     {
@@ -94,7 +95,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         return View();
     }
 
-    [Route("/Announcements", Name = "Announcements")]
+    [Route(RouteConstants.StaticPages.Announcements, Name = "Announcements")]
     public IActionResult Announcements()
     {
         ViewBag.PageTitle = "Announcements";
@@ -102,7 +103,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         return View();
     }
 
-    [Route("/about", Name = "about")]
+    [Route(RouteConstants.StaticPages.About, Name = "about")]
     public IActionResult About()
     {
         ViewBag.PageTitle = "About";
@@ -110,14 +111,14 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         return View();
     }
 
-    [Route("/home", Name = "home")]
+    [Route(RouteConstants.StaticPages.Home, Name = "home")]
     public IActionResult Home()
     {
         ViewData["Description"] = "Explore Essential C#, a free online C# tutorial and reference with practical examples for developers.";
         return View();
     }
 
-    [Route("/guidelines", Name = "guidelines")]
+    [Route(RouteConstants.StaticPages.Guidelines, Name = "guidelines")]
     public IActionResult Guidelines()
     {
         ViewBag.PageTitle = "Coding Guidelines";
