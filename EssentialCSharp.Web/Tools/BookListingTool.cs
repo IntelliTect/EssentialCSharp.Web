@@ -58,6 +58,11 @@ public sealed class BookListingTool
             return McpToolResultFactory.CreateError("Pattern must not be empty.");
         }
 
+        if (McpToolLimits.IsTooLong(pattern))
+        {
+            return McpToolResultFactory.CreateError(McpToolLimits.TooLongMessage("Pattern"));
+        }
+
         string trimmedPattern = pattern.Trim();
         bool isKnownOperator = trimmedPattern is "=>" or "??" or "?." or "::" or "??=" or "==" or "!=" or "<=" or ">=" or "&&" or "||";
         if (!isKnownOperator && trimmedPattern.Count(char.IsLetterOrDigit) < 2)
@@ -98,7 +103,7 @@ public sealed class BookListingTool
         if (matches.Count == 0)
         {
             return McpToolResultFactory.CreateHybridResult(
-                $"No listings found containing '{trimmedPattern}'.",
+                "No listings found containing that pattern.",
                 structuredResult);
         }
 

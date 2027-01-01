@@ -44,19 +44,23 @@ public sealed partial class BookContentTool
         {
             return "Section key must not be empty. Use GetChapterSections to discover valid section slugs.";
         }
+        if (McpToolLimits.IsTooLong(sectionKey))
+        {
+            return McpToolLimits.TooLongMessage("Section key");
+        }
 
         SiteMapping? mapping = _siteMappingService.SiteMappings.Find(sectionKey);
         if (mapping is null)
         {
-            return $"Section '{sectionKey}' not found. Use GetChapterSections to discover valid section slugs.";
+            return "Section not found. Use GetChapterSections to discover valid section slugs.";
         }
         if (mapping.AnchorId is null || string.IsNullOrWhiteSpace(mapping.AnchorId))
         {
-            return $"Section '{sectionKey}' does not have an anchor ID and cannot be extracted.";
+            return "That section does not have an anchor ID and cannot be extracted.";
         }
         if (!AnchorIdRegex().IsMatch(mapping.AnchorId))
         {
-            return $"Section '{sectionKey}' has an invalid anchor ID.";
+            return "That section has an invalid anchor ID.";
         }
 
         string contentRoot = Path.GetFullPath(_environment.ContentRootPath);
@@ -66,11 +70,11 @@ public sealed partial class BookContentTool
             relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.IsPathRooted(relative))
         {
-            return $"Section '{sectionKey}' has an invalid path.";
+            return "That section has an invalid path.";
         }
         if (!string.Equals(Path.GetExtension(filePath), ".html", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Section '{sectionKey}' has an invalid path.";
+            return "That section has an invalid path.";
         }
 
         string htmlContent;
@@ -80,19 +84,19 @@ public sealed partial class BookContentTool
         }
         catch (FileNotFoundException)
         {
-            return $"Chapter HTML file not found for section '{sectionKey}'. Content may not be generated yet.";
+            return "Chapter HTML file not found for that section. Content may not be generated yet.";
         }
         catch (DirectoryNotFoundException)
         {
-            return $"Chapter HTML file not found for section '{sectionKey}'. Content may not be generated yet.";
+            return "Chapter HTML file not found for that section. Content may not be generated yet.";
         }
         catch (UnauthorizedAccessException)
         {
-            return $"Chapter HTML could not be accessed for section '{sectionKey}'.";
+            return "Chapter HTML could not be accessed for that section.";
         }
         catch (IOException)
         {
-            return $"Failed to read chapter HTML for section '{sectionKey}'.";
+            return "Failed to read chapter HTML for that section.";
         }
 
         SectionContentExtractionResult extraction = SectionContentExtractionResult.FromHtml(mapping, htmlContent, maxChars);

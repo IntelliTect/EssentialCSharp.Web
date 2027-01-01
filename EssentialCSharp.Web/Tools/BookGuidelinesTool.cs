@@ -9,6 +9,8 @@ namespace EssentialCSharp.Web.Tools;
 [McpServerToolType]
 public sealed class BookGuidelinesTool
 {
+    internal const int MaxTopicLength = McpToolLimits.MaxTextInputLength;
+
     private readonly IGuidelinesService _guidelinesService;
 
     public BookGuidelinesTool(IGuidelinesService guidelinesService)
@@ -31,6 +33,21 @@ public sealed class BookGuidelinesTool
         if (!string.IsNullOrWhiteSpace(type) && typeFilter is null)
         {
             return "Invalid guideline type. Valid values: 'do', 'consider', 'avoid', 'donot' (also accepts 'do not', 'dont').";
+        }
+
+        // Every word of the topic is matched against every guideline, so bound it (and the other text arguments)
+        // like the other tools' inputs.
+        if (McpToolLimits.IsTooLong(topic))
+        {
+            return McpToolLimits.TooLongMessage("Topic");
+        }
+        if (McpToolLimits.IsTooLong(keyword))
+        {
+            return McpToolLimits.TooLongMessage("Keyword");
+        }
+        if (McpToolLimits.IsTooLong(type))
+        {
+            return McpToolLimits.TooLongMessage("Type");
         }
 
         IEnumerable<GuidelineListing> filtered = _guidelinesService.Guidelines;
@@ -64,7 +81,7 @@ public sealed class BookGuidelinesTool
 
             if (scored.Count == 0)
             {
-                return $"No guidelines found related to '{topic}'.";
+                return "No guidelines found related to that topic.";
             }
 
             List<TextGuidelineResult> topicResults = scored

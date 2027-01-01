@@ -71,7 +71,7 @@ public sealed class BookToolQueryService : IBookToolQueryService
         int index = ordered.FindIndex(candidate => ReferenceEquals(candidate, mapping));
         if (index < 0)
         {
-            throw new McpException($"Section '{sectionKey}' could not be located in the ordered mapping list.");
+            throw new McpException("That section could not be located in the ordered mapping list.");
         }
 
         List<SiteMapping> breadcrumb = [];
@@ -192,8 +192,10 @@ public sealed class BookToolQueryService : IBookToolQueryService
     }
 
     private SiteMapping ResolveSection(string sectionKey) =>
-        _siteMappingService.SiteMappings.Find(sectionKey)
-        ?? throw new McpException($"Section '{sectionKey}' not found. Use GetChapterSections or GetChapterList to discover valid section slugs.");
+        sectionKey.Length > Tools.McpToolLimits.MaxTextInputLength
+            ? throw new McpException(Tools.McpToolLimits.TooLongMessage("Section key"))
+            : _siteMappingService.SiteMappings.Find(sectionKey)
+                ?? throw new McpException("Section not found. Use GetChapterSections or GetChapterList to discover valid section slugs.");
 
     private List<SiteMapping> GetOrderedMappings() =>
         _siteMappingService.SiteMappings
