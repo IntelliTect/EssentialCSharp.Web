@@ -34,6 +34,9 @@
     <Content Include="TestData/**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+
+    <!-- The Web project's placeholder content, checked against the content models by PlaceholderContentTests -->
+    <None Include="..\EssentialCSharp.Web\Placeholders\*.json" Link="Placeholders\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
