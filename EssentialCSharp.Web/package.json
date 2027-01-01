@@ -17,7 +17,7 @@
     "dompurify": "3.5.2",
     "jquery": "4.1.0",
     "marked": "18.4.4",
-    "vue": "3.5.47",
+    "vue": "3.5.48",
     "vuetify": "4.4.2"
   },
   "devDependencies": {
