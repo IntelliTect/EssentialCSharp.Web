@@ -55,6 +55,67 @@ public class UniqueEmailTests : IntegrationTestBase
     }
 
     [Test]
+    public async Task CreatingASecondAccountWithTheSameUserName_InTheStore_ReturnsDuplicateUserName()
+    {
+        string userName = $"racer-{Guid.NewGuid():N}";
+        (IdentityResult second, int rows) = await InServiceScopeAsync(async services =>
+        {
+            UserManager<EssentialCSharpWebUser> users = services.GetRequiredService<UserManager<EssentialCSharpWebUser>>();
+            await users.CreateAsync(new EssentialCSharpWebUser { UserName = userName, Email = UniqueEmail("first") });
+
+            // The store skips Identity's "user name taken" SELECT, just like a request that passed it at the same moment.
+            string otherEmail = UniqueEmail("second");
+            EssentialCSharpWebUser duplicate = new()
+            {
+                UserName = userName,
+                NormalizedUserName = userName.ToUpperInvariant(),
+                Email = otherEmail,
+                NormalizedEmail = otherEmail.ToUpperInvariant(),
+                SecurityStamp = Guid.NewGuid().ToString(),
+            };
+            IdentityResult result = await services.GetRequiredService<IUserStore<EssentialCSharpWebUser>>().CreateAsync(duplicate, CancellationToken.None);
+
+            string normalizedUserName = userName.ToUpperInvariant();
+            int count = await services.GetRequiredService<EssentialCSharpWebContext>().Users.CountAsync(u => u.NormalizedUserName == normalizedUserName);
+            return (result, count);
+        });
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(second.Errors.Select(e => e.Code)).IsEquivalentTo(["DuplicateUserName"]);
+            await Assert.That(rows).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    public async Task ChangingAnAccountToAnotherAccountsUserName_InTheStore_ReturnsDuplicateUserName()
+    {
+        string takenUserName = $"taken-{Guid.NewGuid():N}";
+        string ownUserName = $"own-{Guid.NewGuid():N}";
+        (IdentityResult result, string? storedUserName) = await InServiceScopeAsync(async services =>
+        {
+            UserManager<EssentialCSharpWebUser> users = services.GetRequiredService<UserManager<EssentialCSharpWebUser>>();
+            await users.CreateAsync(new EssentialCSharpWebUser { UserName = takenUserName, Email = UniqueEmail("a") });
+            EssentialCSharpWebUser other = new() { UserName = ownUserName, Email = UniqueEmail("b") };
+            await users.CreateAsync(other);
+
+            other.UserName = takenUserName;
+            other.NormalizedUserName = takenUserName.ToUpperInvariant();
+            IdentityResult update = await services.GetRequiredService<IUserStore<EssentialCSharpWebUser>>().UpdateAsync(other, CancellationToken.None);
+
+            string? stored = await services.GetRequiredService<EssentialCSharpWebContext>().Users
+                .Where(u => u.Id == other.Id).Select(u => u.UserName).SingleAsync();
+            return (update, stored);
+        });
+
+        using (Assert.Multiple())
+        {
+            await Assert.That(result.Errors.Select(e => e.Code)).IsEquivalentTo(["DuplicateUserName"]);
+            await Assert.That(storedUserName).IsEqualTo(ownUserName);
+        }
+    }
+
+    [Test]
     public async Task ChangingAnAccountToAnotherAccountsEmail_InTheStore_ReturnsDuplicateEmail()
     {
         string takenEmail = UniqueEmail("taken");
