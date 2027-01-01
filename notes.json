@@ -2,9 +2,15 @@
   "version": 1,
   "cursors": {
     "labelling_after": 1496,
-    "investigation_after": 346
+    "investigation_after": 1806
   },
   "issues": [
+    {
+      "number": 401,
+      "state": "commented",
+      "updated_at": "2026-09-28",
+      "note": "Mapped to open implementation PR #1125 for IndexNow deployment notification; maintainer review still pending."
+    },
     {
       "number": 494,
       "state": "awaiting_clarification",
@@ -24,96 +30,37 @@
       "note": "Requested target content prefix, redirect policy, affected generated links, and rollout constraints."
     },
     {
-      "number": 1476,
-      "state": "commented",
-      "updated_at": "2026-10-07",
-      "note": "CI failure is unavailable ContentFeedNuget 1.1.1.19488; no repository-side fix without feed correction."
-    },
-    {
-      "number": 1484,
-      "state": "commented",
-      "updated_at": "2026-10-08",
-      "note": "Repeated TUnit CI attempts fail because private feed exposes 1.1.1.19478 below requested 1.1.1.19488."
-    },
-    {
-      "number": 1489,
-      "state": "commented",
-      "updated_at": "2026-10-10",
-      "note": "Classified the Shared.Models 1.1.1.19492 CI failure as a private-feed/dependency investigation; requested the first failed CI step and error."
-    },
-    {
-      "number": 1466,
-      "state": "resolution_recommended",
-      "updated_at": "2026-10-11",
-      "note": "Production deploy checkout is present on main; commented with evidence and recommended closure."
-    },
-    {
       "number": 796,
       "state": "resolution_recommended",
       "updated_at": "2026-10-11",
-      "note": "OAuth state error was addressed by merged PR #797; commented with evidence and recommended closure."
+      "note": "OAuth state error was addressed by merged PR #797; recommended closure remains pending."
     },
     {
-      "number": 1491,
+      "number": 1806,
       "state": "commented",
-      "updated_at": "2026-10-11",
-      "note": "Traced accessibility-review ERR_CONNECTION_REFUSED to missing app readiness wait; created focused workflow fix and noted existing #1425 overlap."
-    },
-    {
-      "number": 1492,
-      "state": "commented",
-      "updated_at": "2026-10-12",
-      "note": "Identified as a duplicate accessibility-review failure report; canonical investigation is #1491 and existing startup PRs #1424/#1425."
-    },
-    {
-      "number": 1494,
-      "state": "commented",
-      "updated_at": "2026-10-12",
-      "note": "CI Failure Doctor Conclusion job failed because the agent emitted no terminal safe-output action; strengthened reporting instructions and opened a draft fix PR."
-    },
-    {
-      "number": 1496,
-      "state": "awaiting_approval",
-      "updated_at": "2026-10-13",
-      "note": "Fallback issue contains the protected-file CI Failure Doctor fix; awaiting maintainer review."
+      "updated_at": "2027-01-01",
+      "note": "Verified recent macOS non-blocking failures are restore/version-skew (NU1608), not runner-capacity acquisition failures."
     }
   ],
-  "fixes": [
-    {
-      "issue": 1491,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-1491-accessibility-readiness",
-      "status": "open",
-      "updated_at": "2026-10-11",
-      "note": "Added a 60-second local readiness poll and startup-log failure output to accessibility-review workflow; draft PR created, with existing #1425 requiring maintainer comparison."
-    },
-    {
-      "issue": 1494,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-1494-ci-doctor-terminal-output",
-      "status": "open",
-      "updated_at": "2026-10-12",
-      "note": "Required CI Failure Doctor to invoke exactly one terminal safe-output tool; compiled and validated ci-doctor workflow."
-    }
-  ],
+  "fixes": [],
   "checks": [
     {
-      "area": "build",
-      "checked_at": "2026-10-17",
-      "result": "Release build and current open Repo Assist changes were reviewed; no repository-side coding update was warranted in this run.",
-      "follow_up": "Maintainer review remains pending for existing Repo Assist PRs."
+      "area": "ci",
+      "checked_at": "2027-01-01",
+      "result": "Investigated #1806 using latest Build/Test/Deploy macOS job data; runner acquisition is occurring and recent failure is restore version-skew (NU1608).",
+      "follow_up": "Keep macOS non-blocking until restore/version-skew failures are fixed, then re-evaluate required-check status after stability."
     },
     {
-      "area": "qa",
-      "checked_at": "2026-10-17",
-      "result": "Rechecked oldest open issues #251 and #346; both already have Repo Assist guidance tied to closed implementation PRs, so no duplicate follow-up was posted.",
-      "follow_up": "Maintainer should close or reopen with a concrete remaining requirement."
+      "area": "performance",
+      "checked_at": "2027-01-01",
+      "result": "No new measurable performance change was implemented this run; existing optimization PR #1490 remains open for review.",
+      "follow_up": "Reassess after #1490 review outcome or after new profiling evidence."
     },
     {
-      "area": "docs",
-      "checked_at": "2026-10-11",
-      "result": "Reviewed accessibility-review workflow maintenance; added explicit startup readiness polling and log output on timeout.",
-      "follow_up": null
+      "area": "repo_assist_prs",
+      "checked_at": "2027-01-01",
+      "result": "Open Repo Assist PR inventory remains at 6 (#1811, #1504, #1490, #1439, #1409, #1404).",
+      "follow_up": "Maintainer review and merge/close decisions are pending."
     }
   ],
   "completed_actions": [],
@@ -121,27 +68,27 @@
     {
       "task": 2,
       "item": "#251",
-      "note": "Maintainer should close if closed #751 fully addressed protected-user storage, or specify remaining protection guarantees."
+      "note": "Close if #751 fully addressed protected-user storage, or specify remaining protection guarantees."
     },
     {
       "task": 2,
       "item": "#346",
-      "note": "Maintainer should close if closed #787 addressed the search proposal, or define the remaining search/deployment gap."
-    },
-    {
-      "task": 3,
-      "item": "#1491",
-      "note": "Compare or consolidate the readiness-gate fix with existing open accessibility startup PR #1425."
-    },
-    {
-      "task": 3,
-      "item": "#1494",
-      "note": "Maintainer review is needed for the protected-file CI Failure Doctor fallback issue #1496."
+      "note": "Close if #787 fully addressed the intended search outcome, or define the remaining gap."
     },
     {
       "task": 2,
-      "item": "#1492",
-      "note": "Maintainer should close duplicate accessibility failure report after comparing #1491 with #1424/#1425."
+      "item": "#602",
+      "note": "Maintainer decision needed on URL migration scope, redirect policy, and rollout constraints."
+    },
+    {
+      "task": 4,
+      "item": "#1806",
+      "note": "After dependency-restore/version-skew fixes, re-evaluate restoring macOS as a blocking required check."
+    },
+    {
+      "task": 2,
+      "item": "#401",
+      "note": "Maintainer should review/resolve open PR #1125 and then close or update #401 accordingly."
     }
   ]
 }
