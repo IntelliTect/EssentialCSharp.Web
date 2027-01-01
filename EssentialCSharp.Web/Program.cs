@@ -31,6 +31,9 @@ namespace EssentialCSharp.Web;
 
 public partial class Program
 {
+    private const string HealthPath = "/health";
+    private const string AlivePath = "/alive";
+
     private static void Main(string[] args)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -473,8 +476,8 @@ public partial class Program
                 .AddContentSecurityPolicyReportOnly(BuildContentSecurityPolicy(app.Configuration, app.Logger)));
         }
 
-        app.MapHealthChecks("/health").DisableRateLimiting();
-        app.MapHealthChecks("/alive", new HealthCheckOptions
+        app.MapHealthChecks(HealthPath).DisableRateLimiting();
+        app.MapHealthChecks(AlivePath, new HealthCheckOptions
         {
             Predicate = r => r.Tags.Contains("live")
         }).DisableRateLimiting();
@@ -488,7 +491,12 @@ public partial class Program
 
         if (!app.Environment.IsDevelopment())
         {
-            app.UseHttpsRedirection();
+            // Container Apps probes call the container port over plain HTTP with no X-Forwarded-Proto.
+            // Redirecting them would answer 307 (which the platform counts as healthy) and hide a
+            // failing health check, so the probe paths are exempt. Everything else still redirects.
+            app.UseWhen(
+                context => !IsHealthProbePath(context.Request.Path),
+                branch => branch.UseHttpsRedirection());
         }
         app.UseStaticFiles();
 
@@ -565,6 +573,10 @@ public partial class Program
 
         app.Run();
     }
+
+    private static bool IsHealthProbePath(PathString path) =>
+        path.Equals(HealthPath, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(AlivePath, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsMcpTransportRequest(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path == "/mcp";
