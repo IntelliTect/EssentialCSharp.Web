@@ -76,6 +76,35 @@ public class AIChatServiceModerationTests
         await Assert.That(actualResponseId).IsEqualTo(responseId);
     }
 
+    [Test]
+    public async Task GetChatCompletionStream_WhenAzure400BodyIdentifiesContentFilter_ThrowsFilteredException()
+    {
+        await using var provider = await StubResponsesApi.StartAsync(
+            HttpStatusCode.BadRequest,
+            """{"error":{"code":"content_filter","message":"policy details"}}""");
+        var service = CreateService(provider.Endpoint);
+
+        await Assert.ThrowsAsync<ChatContentFilteredException>(() => DrainAsync(service.GetChatCompletionStream("hello")));
+    }
+
+    [Test]
+    public async Task GetChatCompletionStream_WhenAzureErrorDoesNotIdentifyContentFilter_PreservesProviderException()
+    {
+        await using var provider = await StubResponsesApi.StartAsync(
+            HttpStatusCode.BadRequest,
+            """{"error":{"code":"invalid_request","message":"The request is invalid."}}""");
+        var service = CreateService(provider.Endpoint);
+
+        await Assert.ThrowsAsync<ClientResultException>(() => DrainAsync(service.GetChatCompletionStream("hello")));
+    }
+
+    private static async Task DrainAsync<T>(IAsyncEnumerable<T> source)
+    {
+        await foreach (T _ in source)
+        {
+        }
+    }
+
     private static async Task AssertProviderErrorIsFiltered(HttpStatusCode statusCode, string body)
     {
         await using var provider = await StubResponsesApi.StartAsync(statusCode, body);
