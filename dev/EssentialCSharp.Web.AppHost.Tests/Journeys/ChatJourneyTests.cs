@@ -12,8 +12,30 @@ namespace EssentialCSharp.Web.AppHost.Tests.Journeys;
 [RequiresLinuxContainers]
 [CaptureOnFailure]
 [ClassDataSource<JourneyFixture>(Shared = SharedType.PerTestSession)]
-public class ChatJourneyTests(JourneyFixture fixture) : PageTest
+[InheritsTests]
+public class ChatJourneyTests(JourneyFixture fixture) : ChatJourneys(fixture);
+
+/// <summary>The chat journeys against the production image behind the HTTPS ingress.</summary>
+[Category("Docker")]
+[Category("Journey")]
+[Category("ProductionImage")]
+[RequiresLinuxContainers]
+[RequiresProductionImage]
+[CaptureOnFailure]
+[ClassDataSource<ProductionImageFixture>(Shared = SharedType.PerTestSession)]
+[InheritsTests]
+public class ProductionImageChatJourneyTests(ProductionImageFixture fixture) : ChatJourneys(fixture);
+
+public abstract class ChatJourneys(JourneyFixture fixture) : PageTest
 {
+    // The production-image ingress uses a throwaway self-signed certificate.
+    public override BrowserNewContextOptions ContextOptions(TestContext testContext)
+    {
+        BrowserNewContextOptions options = base.ContextOptions(testContext);
+        options.IgnoreHTTPSErrors = fixture.WebUrl.Scheme == Uri.UriSchemeHttps;
+        return options;
+    }
+
     // Otherwise the consent banner covers the chat button.
     private const string ConsentCookieValue = "%7B%22analytics_storage%22%3A%22granted%22%2C%22_version%22%3A%223%22%7D";
 
@@ -63,7 +85,7 @@ public class ChatJourneyTests(JourneyFixture fixture) : PageTest
 
         await Expect(Page.Locator(".message-bubble.assistant .message-content"))
             .ToContainTextAsync(FakeChatModelServer.CannedReply);
-        await Assert.That(fixture.ChatModel.ReceivedPrompts.Any(prompt => prompt.Contains(question, StringComparison.Ordinal))).IsTrue()
+        await Assert.That(await fixture.ModelReceivedPromptAsync(question)).IsTrue()
             .Because("the reader's question should reach the model unchanged");
     }
 
@@ -78,7 +100,7 @@ public class ChatJourneyTests(JourneyFixture fixture) : PageTest
         // Rate-limit, auth and captcha errors render in the same element, so also prove the request reached the model.
         await Expect(Page.Locator(".message-text h4")).ToHaveTextAsync("Error");
         await Expect(Page.Locator(".message-text")).ToContainTextAsync("AI assistant is temporarily unavailable");
-        await Assert.That(fixture.ChatModel.ReceivedPrompts.Any(prompt => prompt.Contains(FakeChatModelServer.FailTrigger, StringComparison.Ordinal))).IsTrue()
+        await Assert.That(await fixture.ModelReceivedPromptAsync(FakeChatModelServer.FailTrigger)).IsTrue()
             .Because("the failure should come from the model, not from something before it");
         await Expect(Page.Locator(".message-bubble.assistant", new() { HasText = FakeChatModelServer.CannedReply })).ToHaveCountAsync(0);
     }

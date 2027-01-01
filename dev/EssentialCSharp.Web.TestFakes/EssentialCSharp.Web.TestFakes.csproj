@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The journeys' fake chat model and hCaptcha /siteverify as a process, so Aspire can route a containerized
+       Web to them (the in-process fakes are unreachable from containers on some engines, e.g. Podman on Windows). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\EssentialCSharp.Web.AppHost.Tests\Journeys\FakeChatModelServer.cs" Link="FakeChatModelServer.cs" />
+    <Compile Include="..\EssentialCSharp.Web.AppHost.Tests\Journeys\FakeHCaptcha.cs" Link="FakeHCaptcha.cs" />
+  </ItemGroup>
+</Project>

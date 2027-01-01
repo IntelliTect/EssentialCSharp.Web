@@ -8,11 +8,15 @@
     <PackageReference Include="TUnit" />
     <PackageReference Include="TUnit.Aspire" />
     <PackageReference Include="TUnit.Playwright" />
+    <!-- Stands in for the Container Apps ingress (TLS + forwarded headers) in the production-image tests. -->
+    <PackageReference Include="Yarp.ReverseProxy" />
     <Compile Include="..\..\EssentialCSharp.Web.E2ETests\ReadingJourney.cs" Link="Journeys\ReadingJourney.cs" />
     <PackageReference Include="Aspire.Hosting.Testing" />
     <ProjectReference Include="..\EssentialCSharp.Web.AppHost\EssentialCSharp.Web.AppHost.csproj" />
     <ProjectReference Include="..\..\EssentialCSharp.Web.Hosting\EssentialCSharp.Web.Hosting.csproj" />
     <!-- Journey tests seed confirmed users through ASP.NET Core Identity against the AppHost's database. -->
     <ProjectReference Include="..\..\EssentialCSharp.Web\EssentialCSharp.Web.csproj" />
+    <!-- Built with the tests; the production-image fixture runs it as an Aspire project resource. -->
+    <ProjectReference Include="..\EssentialCSharp.Web.TestFakes\EssentialCSharp.Web.TestFakes.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

@@ -79,11 +79,9 @@ public partial class Program
         {
             dpBuilder.ProtectKeysWithAzureKeyVault(new Uri(keyVaultKeyUri), new Azure.Identity.DefaultAzureCredential());
         }
-        else if (!builder.Environment.IsDevelopment())
+        else
         {
-            throw new InvalidOperationException(
-                "DataProtection:AzureKeyVaultKeyUri is required in non-Development environments. " +
-                "Set the DataProtection__AzureKeyVaultKeyUri environment variable to the Key Vault key URI.");
+            EnsureUnprotectedDataProtectionKeysAllowed(builder.Environment, builder.Configuration);
         }
 
         builder.Services.AddDefaultIdentity<EssentialCSharpWebUser>(options =>
@@ -564,6 +562,35 @@ public partial class Program
         }
 
         app.Run();
+    }
+
+    internal const string AllowUnprotectedDataProtectionKeysKey = "DataProtection:AllowUnprotectedKeys";
+
+    /// <summary>
+    /// Without a Key Vault key, Data Protection keys are still persisted to SQL but are not encrypted at rest.
+    /// That is fine in Development; elsewhere it needs <see cref="AllowUnprotectedDataProtectionKeysKey"/>
+    /// (set by the production-image tests, which have no Key Vault) and is never allowed in Production.
+    /// </summary>
+    internal static void EnsureUnprotectedDataProtectionKeysAllowed(IHostEnvironment environment, IConfiguration configuration)
+    {
+        if (environment.IsDevelopment())
+        {
+            return;
+        }
+
+        bool optedIn = configuration.GetValue<bool>(AllowUnprotectedDataProtectionKeysKey);
+        if (optedIn && !environment.IsProduction())
+        {
+            Console.Error.WriteLine(
+                $"[DataProtection] No Key Vault key configured; keys are stored in SQL unencrypted because {AllowUnprotectedDataProtectionKeysKey}=true in '{environment.EnvironmentName}'.");
+            return;
+        }
+
+        throw new InvalidOperationException(optedIn
+            ? $"{AllowUnprotectedDataProtectionKeysKey} is not allowed in Production. " +
+              "Set the DataProtection__AzureKeyVaultKeyUri environment variable to the Key Vault key URI."
+            : "DataProtection:AzureKeyVaultKeyUri is required in non-Development environments. " +
+              "Set the DataProtection__AzureKeyVaultKeyUri environment variable to the Key Vault key URI.");
     }
 
     private static bool IsMcpTransportRequest(HttpRequest request) =>

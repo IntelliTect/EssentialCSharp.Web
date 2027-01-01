@@ -1,6 +1,5 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
-using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 using EssentialCSharp.Web.Areas.Identity.Data;
 using EssentialCSharp.Web.Data;
@@ -19,41 +18,57 @@ public class JourneyFixture : StandaloneWebFixture
     public const string WebResource = "essentialcsharp-web";
     private const string WebDatabase = "EssentialCSharpWebContextConnection";
 
-    // Started before the AppHost is built because ConfigureBuilder needs their addresses.
     private FakeChatModelServer? _chatModel;
     private FakeHCaptcha? _hCaptcha;
 
-    public FakeChatModelServer ChatModel =>
+    private FakeChatModelServer ChatModel =>
         _chatModel ?? throw new InvalidOperationException($"{nameof(JourneyFixture)} has not been initialized.");
 
     private FakeHCaptcha HCaptcha =>
         _hCaptcha ?? throw new InvalidOperationException($"{nameof(JourneyFixture)} has not been initialized.");
 
-    public Uri WebUrl => App.GetEndpoint(WebResource, "http");
+    /// <summary>The address readers use.</summary>
+    public virtual Uri WebUrl => App.GetEndpoint(WebResource, "http");
 
     public override async Task InitializeAsync()
     {
+        await StartFakesAsync();
+        await base.InitializeAsync();
+    }
+
+    /// <summary>Starts the in-process fakes; before the AppHost is built because <see cref="ConfigureFakes"/> needs their addresses.</summary>
+    protected virtual async Task StartFakesAsync()
+    {
         _chatModel = await FakeChatModelServer.StartAsync();
         _hCaptcha = await FakeHCaptcha.StartAsync();
-        await base.InitializeAsync();
     }
 
     protected override void ConfigureBuilder(IDistributedApplicationTestingBuilder builder)
     {
         base.ConfigureBuilder(builder);
 
-        DotnetProjectResource web = builder.Resources.OfType<DotnetProjectResource>().Single(resource => resource.Name == WebResource);
+        IResourceWithEnvironment web = builder.Resources.OfType<IResourceWithEnvironment>().Single(resource => resource.Name == WebResource);
+        ConfigureFakes(builder, builder.CreateResourceBuilder(web));
+    }
+
+    /// <summary>Points Web's chat backend and hCaptcha verification at the fakes.</summary>
+    protected virtual void ConfigureFakes(IDistributedApplicationTestingBuilder builder, IResourceBuilder<IResourceWithEnvironment> web)
+    {
         Uri chatModelEndpoint = ChatModel.Endpoint;
         Uri hCaptchaApi = HCaptcha.ApiBaseUrl;
 
         // Added after the AppHost's callbacks, so these override them and select the local chat backend.
-        builder.CreateResourceBuilder(web).WithEnvironment(context =>
+        web.WithEnvironment(context =>
         {
             context.EnvironmentVariables["AIOptions__LocalEndpoint"] = chatModelEndpoint.ToString();
             context.EnvironmentVariables["AIOptions__LocalChatModel"] = "fake-model";
             context.EnvironmentVariables["HCaptcha__ApiBaseUrl"] = hCaptchaApi.ToString();
         });
     }
+
+    /// <summary>Whether a prompt containing <paramref name="text"/> reached the fake model.</summary>
+    public virtual Task<bool> ModelReceivedPromptAsync(string text) =>
+        Task.FromResult(ChatModel.ReceivedPrompts.Any(prompt => prompt.Contains(text, StringComparison.Ordinal)));
 
     /// <summary>
     /// Creates a confirmed user directly, skipping UI registration and the emailed confirmation link

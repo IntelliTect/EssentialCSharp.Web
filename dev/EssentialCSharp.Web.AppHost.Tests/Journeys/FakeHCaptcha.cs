@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -67,12 +68,16 @@ public sealed class FakeHCaptcha : IAsyncDisposable
         builder.WebHost.UseUrls("http://127.0.0.1:0");
 
         WebApplication app = builder.Build();
-        app.MapPost("/siteverify", () => Results.Json(new { success = true, hostname = "localhost" }));
+        MapSiteVerify(app);
         await app.StartAsync();
 
         string address = app.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single();
         return new FakeHCaptcha(app, new Uri(address));
     }
+
+    /// <summary>Maps the fake <c>/siteverify</c>; also hosted by EssentialCSharp.Web.TestFakes for containerized Web.</summary>
+    public static void MapSiteVerify(IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/siteverify", () => Results.Json(new { success = true, hostname = "localhost" }));
 
     public async ValueTask DisposeAsync()
     {

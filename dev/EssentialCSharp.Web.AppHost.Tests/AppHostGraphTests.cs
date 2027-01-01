@@ -59,6 +59,47 @@ public class AppHostGraphTests
     }
 
     [Test]
+    public async Task StandaloneGraph_ProductionImage_RunsTheDockerfileImageLikeTheContainerApp()
+    {
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.EssentialCSharp_Web_AppHost>(
+            ["--EssentialCSharpWeb:ProductionImage=true", "--EssentialCSharpWeb:EphemeralDatabases=true"]);
+
+        var names = builder.Resources.Select(r => r.Name).ToList();
+        await Assert.That(names).DoesNotContain("mailpit");
+        await Assert.That(names).DoesNotContain("essentialcsharp-web-ef-migrations");
+
+        var migrations = (ContainerResource)builder.Resources.Single(r => r.Name == "essentialcsharp-web-migrations");
+        var build = migrations.Annotations.OfType<DockerfileBuildAnnotation>().Single();
+        await Assert.That(build.DockerfilePath.Replace('\\', '/')).EndsWith("EssentialCSharp.Web/Dockerfile");
+        await Assert.That(build.BuildArguments["ACCESS_TO_NUGET_FEED"]).IsEqualTo("false");
+        await Assert.That(migrations.Entrypoint).IsEqualTo("/app/efbundle");
+
+        var web = (ContainerResource)builder.Resources.Single(r => r.Name == "essentialcsharp-web");
+        await Assert.That(web.Annotations.OfType<DockerfileBuildAnnotation>().Any()).IsFalse()
+            .Because("Web reuses the image the migration resource built instead of building it again");
+        var webImage = web.Annotations.OfType<ContainerImageAnnotation>().Last();
+        var migrationImage = migrations.Annotations.OfType<ContainerImageAnnotation>().Last();
+        await Assert.That(webImage.Image).IsEqualTo(migrationImage.Image);
+        await Assert.That(webImage.Tag).IsEqualTo(migrationImage.Tag);
+        await Assert.That(web.Annotations.OfType<EndpointAnnotation>().Single(e => e.Name == "http").TargetPort).IsEqualTo(8080);
+
+        var env = await GraphInspection.GetEnvironmentAsync(web, builder.ExecutionContext);
+        await Assert.That(env["ASPNETCORE_ENVIRONMENT"]).IsEqualTo("Staging");
+        await Assert.That(env["ASPNETCORE_FORWARDEDHEADERS_ENABLED"]).IsEqualTo("true");
+        await Assert.That(env.Keys).DoesNotContain("ConnectionStrings__mailpit");
+        foreach (string name in new[]
+        {
+            "SiteSettings__BaseUrl", "TryDotNet__Origin", "AIOptions__ChatDeploymentName", "AIOptions__VectorGenerationDeploymentName",
+            "ConnectionStrings__EssentialCSharpWebContextConnection", "ConnectionStrings__PostgresVectorStore",
+            "HCaptcha__SecretKey", "HCaptcha__SiteKey", "AuthMessageSender__ApiKey", "AuthMessageSender__SecretKey",
+            "Authentication__github__clientId", "Authentication__microsoft__clientId",
+        })
+        {
+            await Assert.That(env.Keys).Contains(name);
+        }
+    }
+
+    [Test]
     public async Task StandaloneAppHost_UserSecretsId_IsNotSharedWebId()
     {
         var appHost = System.Reflection.Assembly.Load("EssentialCSharp.Web.AppHost");
