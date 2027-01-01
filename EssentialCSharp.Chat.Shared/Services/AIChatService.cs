@@ -116,7 +116,7 @@ public partial class AIChatService : IChatCompletionService
         responseOptions.StreamingEnabled = true;
         responseOptions.InputItems.Clear();
         responseOptions.InputItems.Add(ResponseItem.CreateUserMessageItem(enrichedPrompt));
-        var streamingUpdates = _ResponseClient.CreateResponseStreamingAsync(responseOptions, cancellationToken);
+        var streamingUpdates = StreamResponseUpdatesAsync(responseOptions, cancellationToken);
 #pragma warning restore OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
 
         await foreach (var result in ProcessStreamingUpdatesAsync(streamingUpdates, responseOptions, mcpClient, toolCallDepth: 0, endUserId: endUserId, cancellationToken: cancellationToken))
@@ -357,13 +357,34 @@ public partial class AIChatService : IChatCompletionService
             continuationOptions.InputItems.Clear();
             foreach (var outputItem in outputItems)
                 continuationOptions.InputItems.Add(outputItem);
-            var continuationStream = _ResponseClient.CreateResponseStreamingAsync(continuationOptions, cancellationToken);
+            var continuationStream = StreamResponseUpdatesAsync(continuationOptions, cancellationToken);
 #pragma warning restore OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
 
             await foreach (var result in ProcessStreamingUpdatesAsync(continuationStream, continuationOptions, mcpClient, toolCallDepth + 1, endUserId, cancellationToken))
             {
                 yield return result;
             }
+        }
+    }
+
+#pragma warning disable OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+    /// <summary>
+    /// Starts a streaming response and yields its updates. Since OpenAI 2.15,
+    /// <see cref="ResponsesClient.CreateResponseStreamingAsync(CreateResponseOptions, CancellationToken)"/>
+    /// sends the request when awaited and returns a single-use <see cref="AsyncStreamingResult{T}"/>.
+    /// Awaiting it inside this iterator keeps the request lazy, so request failures still surface
+    /// from <c>MoveNextAsync</c> where <see cref="RethrowKnownResponseErrors"/> maps them, and the
+    /// result (and its HTTP response) is disposed when enumeration ends.
+    /// </summary>
+    private async IAsyncEnumerable<StreamingResponseUpdate> StreamResponseUpdatesAsync(
+        CreateResponseOptions options,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await using AsyncStreamingResult<StreamingResponseUpdate> result =
+            await _ResponseClient.CreateResponseStreamingAsync(options, cancellationToken);
+        await foreach (StreamingResponseUpdate update in result.WithCancellation(cancellationToken))
+        {
+            yield return update;
         }
     }
 
@@ -375,7 +396,6 @@ public partial class AIChatService : IChatCompletionService
     /// <c>yield return</c> outside, we satisfy the compiler while still remapping exceptions.
     /// </para>
     /// </summary>
-#pragma warning disable OPENAI001 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
     private async IAsyncEnumerable<StreamingResponseUpdate> RethrowKnownResponseErrors(
         IAsyncEnumerable<StreamingResponseUpdate> source,
         string? previousResponseId,

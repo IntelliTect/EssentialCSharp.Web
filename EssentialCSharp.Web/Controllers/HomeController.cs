@@ -29,7 +29,7 @@ public class HomeController(ILogger<HomeController> logger, IWebHostEnvironment 
         }
         else if (siteMapping is not null)
         {
-            string filePath = Path.Join(hostingEnvironment.ContentRootPath, Path.Join(siteMapping.PagePath));
+            string filePath = Path.Join([hostingEnvironment.ContentRootPath, .. siteMapping.PagePath]);
             HtmlDocument doc = new();
             doc.Load(filePath);
             // Generated chapter pages embed <style> blocks; allow them under the CSP via the request nonce.

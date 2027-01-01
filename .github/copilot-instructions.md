@@ -32,7 +32,7 @@ EssentialCSharp.Web.slnx
 ## Tech Stack & Core Technologies
 
 ### Framework & Runtime
-- **.NET 10.0** with **C# 14** language features
+- **.NET 11.0** with **C# 15** language features
 - **ASP.NET Core 10.0** for web application framework
 - **Entity Framework Core 10.0.12** for data access with SQL Server
 - **ASP.NET Core Identity** for user authentication and authorization

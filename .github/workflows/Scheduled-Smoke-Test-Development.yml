@@ -39,7 +39,7 @@ jobs:
         run: dotnet build EssentialCSharp.Web.E2ETests/EssentialCSharp.Web.E2ETests.csproj --configuration Release
 
       - name: Install Playwright Chromium for smoke tests
-        run: pwsh EssentialCSharp.Web.E2ETests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh EssentialCSharp.Web.E2ETests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium
 
       # No expected commit: between deployments dev may be on any recent build; /version must still answer.
       - name: Smoke test development
@@ -61,7 +61,7 @@ jobs:
           name: smoke-test-results
           path: |
             ${{ runner.temp }}/smoke-results
-            EssentialCSharp.Web.E2ETests/bin/Release/net10.0/playwright-artifacts
+            EssentialCSharp.Web.E2ETests/bin/Release/net11.0/playwright-artifacts
           if-no-files-found: ignore
 
       - name: Report result

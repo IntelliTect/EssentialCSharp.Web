@@ -42,7 +42,7 @@ public class AzureOpenAIV1ClientsTests
             // Uri equality includes the query string, so this also proves no api-version is appended.
             await Assert.That(handler.Request.Uri).IsEqualTo(new Uri("https://example.cognitiveservices.azure.com/openai/v1/responses"));
             await Assert.That(handler.Request.Authorization).IsEqualTo("Bearer test-token");
-            await Assert.That(JsonDocument.Parse(handler.Request.Body).RootElement.GetProperty("model").GetString()).IsEqualTo("web-chat");
+            await Assert.That(JsonElement.Parse(handler.Request.Body).GetProperty("model").GetString()).IsEqualTo("web-chat");
         }
 #pragma warning restore OPENAI001
     }
@@ -61,7 +61,7 @@ public class AzureOpenAIV1ClientsTests
             // Uri equality includes the query string, so this also proves no api-version is appended.
             await Assert.That(handler.Request.Uri).IsEqualTo(new Uri("https://example.cognitiveservices.azure.com/openai/v1/embeddings"));
             await Assert.That(handler.Request.Authorization).IsEqualTo("Bearer test-token");
-            await Assert.That(JsonDocument.Parse(handler.Request.Body).RootElement.GetProperty("model").GetString()).IsEqualTo("embedding-model");
+            await Assert.That(JsonElement.Parse(handler.Request.Body).GetProperty("model").GetString()).IsEqualTo("embedding-model");
         }
     }
 
