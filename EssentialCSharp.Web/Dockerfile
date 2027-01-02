@@ -34,7 +34,11 @@ COPY --from=frontend-build /frontend/EssentialCSharp.Web/wwwroot/dist ./Essentia
 # Commit SHA for GET /version (.git is not in the build context); declared after COPY to preserve the restore cache.
 ARG SOURCE_REVISION=
 RUN --mount=type=cache,id=essentialcsharp-web-nuget,target=/root/.nuget/packages \
-    dotnet build "EssentialCSharp.Web/EssentialCSharp.Web.csproj" -c Release --no-restore -p:AccessToNugetFeed=$ACCESS_TO_NUGET_FEED -p:ReleaseDateAttribute=True -p:SkipFrontendBuild=true -p:SourceRevisionId=$SOURCE_REVISION
+    --mount=type=secret,id=nuget_config,required=false,target=/root/.nuget/NuGet/NuGet.Config \
+    if [ "$ACCESS_TO_NUGET_FEED" = "true" ] && [ ! -s /root/.nuget/NuGet/NuGet.Config ]; then \
+      echo "ERROR: ACCESS_TO_NUGET_FEED=true but nuget_config secret is missing or empty" >&2; exit 1; \
+    fi && \
+    dotnet build "EssentialCSharp.Web/EssentialCSharp.Web.csproj" -c Release -p:AccessToNugetFeed=$ACCESS_TO_NUGET_FEED -p:ReleaseDateAttribute=True -p:SkipFrontendBuild=true -p:SourceRevisionId=$SOURCE_REVISION
 RUN --mount=type=cache,id=essentialcsharp-web-nuget,target=/root/.nuget/packages \
     dotnet publish "EssentialCSharp.Web/EssentialCSharp.Web.csproj" -c Release -p:PublishDir=/app/publish -p:UseAppHost=false -p:AccessToNugetFeed=$ACCESS_TO_NUGET_FEED -p:SkipFrontendBuild=true --no-build
 # Keep publish before the bundle step, which rebuilds without SourceRevisionId.
