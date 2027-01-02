@@ -64,16 +64,22 @@
       "state": "commented",
       "updated_at": "2027-01-01",
       "note": "Verified failure is a flaky ReadingJourney previous-link assertion (not .NET 11 incompatibility); opened draft fix PR from branch repo-assist/fix-issue-1830-prev-link."
+    },
+    {
+      "number": 1823,
+      "state": "resolution_recommended",
+      "updated_at": "2027-01-02",
+      "note": "Commented with evidence that this matches #1825 NETSDK1064 Docker failure signature; recommended duplicate/superseded closure after fix PR validation."
+    },
+    {
+      "number": 1825,
+      "state": "commented",
+      "updated_at": "2027-01-02",
+      "note": "Opened draft fix PR from branch repo-assist/fix-issue-1825-docker-restore to remove Docker build --no-restore and harden against stale NuGet cache misses."
     }
   ],
   "fixes": [],
   "checks": [
-    {
-      "area": "ci",
-      "checked_at": "2027-01-01",
-      "result": "Investigated #1826/#1827 and confirmed the ActiveDirectoryDefault provider failure was addressed by merged PR #1824; #1830 remains open pending concrete failing test output on latest main.",
-      "follow_up": "Confirm a green deploy-development migration run and close #1826/#1827; then investigate #1830 with direct test failure evidence."
-    },
     {
       "area": "performance",
       "checked_at": "2027-01-01",
@@ -81,26 +87,42 @@
       "follow_up": "Reassess after #1490 review outcome or after new profiling evidence."
     },
     {
+      "area": "ci",
+      "checked_at": "2027-01-02",
+      "result": "Investigated #1823/#1825 Docker build failures and confirmed repeated NETSDK1064 Humanizer.Core misses during container dotnet build --no-restore on runs 53075773520 and 53075880091.",
+      "follow_up": "Validate the new Dockerfile hardening PR against subsequent Build, Test, and Deploy runs; close #1823/#1825 when confirmed."
+    },
+    {
       "area": "tests",
-      "checked_at": "2027-01-01",
-      "result": "Stabilized ReadingJourney previous-link assertion source to avoid transient empty PREVIOUS_PAGE values seen in CI issue #1830.",
-      "follow_up": "Validate the AppHost journey suite in CI where Aspire CLI is available."
+      "checked_at": "2027-01-02",
+      "result": "Validated Chat test suite still passes (43/43) after Dockerfile change; web integration test run still has existing Captcha/PwnedPassword failures unrelated to Dockerfile edits.",
+      "follow_up": "Re-run full web test matrix in CI context with required external dependencies available."
     },
     {
       "area": "code",
-      "checked_at": "2027-01-01",
-      "result": "Assessed selected coding-improvement scope and deferred standalone code-only refactors this run in favor of the higher-value test reliability fix for #1830.",
-      "follow_up": "Revisit low-risk readability/refactor candidates after CI stability issues are reduced."
+      "checked_at": "2027-01-02",
+      "result": "Applied a minimal Dockerfile-only reliability fix by enabling restore during container build and adding NuGet secret guard parity to the build step.",
+      "follow_up": "Monitor CI duration and confirm no regressions in image build behavior."
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2027-01-01",
-      "result": "Opened a new draft Repo Assist PR for #1830 (branch repo-assist/fix-issue-1830-prev-link); previous open Repo Assist PRs still require maintainer review.",
-      "follow_up": "Review and merge/close open Repo Assist PRs, including the new #1830 fix PR when available in the list."
+      "checked_at": "2027-01-02",
+      "result": "Queued a new draft Repo Assist PR for #1825 from branch repo-assist/fix-issue-1825-docker-restore; existing Repo Assist PRs still need maintainer review.",
+      "follow_up": "Review and merge/close open Repo Assist PRs, including the #1825 Docker fix once published."
     }
   ],
   "completed_actions": [],
   "priorities": [
+    {
+      "task": 2,
+      "item": "#1825",
+      "note": "Review and merge the Dockerfile hardening PR from repo-assist/fix-issue-1825-docker-restore, then verify Build Container Image stability."
+    },
+    {
+      "task": 2,
+      "item": "#1823",
+      "note": "Close as duplicate/superseded if #1825 Docker fix proves stable across subsequent runs."
+    },
     {
       "task": 2,
       "item": "#1830",
